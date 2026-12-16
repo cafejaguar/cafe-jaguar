@@ -869,7 +869,12 @@ $("tabbtn").addEventListener("click",function(){
 
 // ---------- Modals ----------
 function modal(html){$("modal").innerHTML=html;$("scrim").classList.add("on")}
-function closeModal(){$("scrim").classList.remove("on")}
+function resetViewport(){try{if(document.activeElement&&document.activeElement.blur&&document.activeElement!==document.body)document.activeElement.blur()}catch(e){}
+  // iPhone keeps the page shifted after the keyboard closes, which makes taps miss the menu. Put it back.
+  setTimeout(function(){window.scrollTo(0,0);document.documentElement.scrollTop=0;document.body.scrollTop=0},60)}
+function closeModal(){$("scrim").classList.remove("on");resetViewport()}
+document.addEventListener("focusout",function(){setTimeout(function(){var a=document.activeElement;if(!a||!/INPUT|TEXTAREA|SELECT/.test(a.tagName)){window.scrollTo(0,0);document.documentElement.scrollTop=0;document.body.scrollTop=0}},80)});
+if(window.visualViewport)window.visualViewport.addEventListener("resize",function(){var a=document.activeElement;if(!a||!/INPUT|TEXTAREA|SELECT/.test(a.tagName))window.scrollTo(0,0)});
 $("scrim").addEventListener("click",function(e){if(e.target===this||e.target.closest("[data-close]"))closeModal()});
 function confirmBox(title,sub,okLabel,fn){
   modal('<h2>'+esc(title)+'</h2><div class="sub">'+esc(sub)+'</div><div class="mrow"><button class="btn ghost" data-close>Cancel</button><button class="btn danger" id="cfok">'+esc(okLabel)+'</button></div>');
