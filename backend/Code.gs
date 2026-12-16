@@ -189,3 +189,20 @@ function sendMail_(req) {
 function json_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
 }
+
+// ---------- owner tool: erase all sales, loyalty cards and expenses ----------
+// Run "resetData" from the editor. Menu, settings and the shop key stay.
+// Every connected phone or tablet also clears its own copy the next time it opens.
+function resetData() {
+  var ss = ss_();
+  var db = ss.getSheetByName(SHEET_NAME_DB);
+  var rows = readAll_(db);
+  for (var i = rows.length - 1; i >= 0; i--) {
+    var p = String(rows[i][0]);
+    if (/^(days|customers|expenses)\//.test(p) || p === 'config/selftest') db.deleteRow(i + 2);
+  }
+  var sales = ss.getSheetByName(SHEET_NAME_SALES);
+  if (sales.getLastRow() > 1) sales.deleteRows(2, sales.getLastRow() - 1);
+  writeDoc_('config/reset', { at: Date.now(), wipe: ['days', 'customers', 'expenses'] }, false);
+  Logger.log('All sales, loyalty cards and expenses erased.');
+}
