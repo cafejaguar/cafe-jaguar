@@ -343,7 +343,16 @@ header{padding-top:max(8px,env(safe-area-inset-top))}
 <script>
 // ---------- Standalone backend (Google Apps Script on the café account) ----------
 var BACKEND_URL="https://script.google.com/macros/s/AKfycbyBKRY0Md-QvCK1G9iJMZkwhgA3hM0CA7yUjzFp6ZjetiGV8bs87mQQHDa7IzuQK0BW/exec";
-function shopKey(){try{return localStorage.getItem("cj_shopkey")||""}catch(e){return ""}}
+// The shop key is kept three ways (local storage, a long-lived cookie, IndexedDB) so the device stays connected.
+function readCookieKey(){var m=document.cookie.match(/(?:^|; )cj_shopkey=([^;]*)/);return m?decodeURIComponent(m[1]):""}
+function shopKey(){var k="";try{k=localStorage.getItem("cj_shopkey")||""}catch(e){}if(!k)k=readCookieKey();if(k){try{if(!localStorage.getItem("cj_shopkey"))localStorage.setItem("cj_shopkey",k)}catch(e){}}return k}
+function idbKey(mode,val){return new Promise(function(res){try{var r=indexedDB.open("cj",1);r.onupgradeneeded=function(){r.result.createObjectStore("kv")};
+  r.onsuccess=function(){try{var tx=r.result.transaction("kv",mode==="get"?"readonly":"readwrite"),st=tx.objectStore("kv");
+    var q=mode==="get"?st.get("shopkey"):mode==="del"?st.delete("shopkey"):st.put(val,"shopkey");q.onsuccess=function(){res(q.result||"")};q.onerror=function(){res("")}}catch(e){res("")}};r.onerror=function(){res("")}}catch(e){res("")}})}
+function saveShopKey(k){try{localStorage.setItem("cj_shopkey",k)}catch(e){}document.cookie="cj_shopkey="+encodeURIComponent(k)+";max-age=315360000;path=/;SameSite=Lax;Secure";return idbKey("put",k)}
+function forgetShopKey(){try{localStorage.removeItem("cj_shopkey")}catch(e){}document.cookie="cj_shopkey=;max-age=0;path=/";return idbKey("del")}
+async function restoreShopKey(){if(shopKey())return "local";var k=await idbKey("get");if(k){try{localStorage.setItem("cj_shopkey",k)}catch(e){}return "idb"}return ""}
+try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
 function backendReady(){return /^https:\/\/script\.google\.com\//.test(BACKEND_URL)&&!!shopKey()}
 async function api(action,payload,keyOverride){
   var body=Object.assign({key:keyOverride||shopKey(),action:action},payload||{});
@@ -357,7 +366,7 @@ async function api(action,payload,keyOverride){
   if(!j.ok){
     var err=new Error(j.message||j.error||"error");err.code=j.error;
     err.userText={bad_key:"This device’s shop key is wrong. Enter it again.",quota:"Today’s limit of receipt emails is used up. Use Open in Mail.",bad_email:"That email address looks wrong."}[j.error]||("The café server said: "+(j.message||j.error));
-    if(j.error==="bad_key"&&!keyOverride){try{localStorage.removeItem("cj_shopkey")}catch(e){}setTimeout(askShopKey,300)}
+    if(j.error==="bad_key"&&!keyOverride){forgetShopKey();setTimeout(askShopKey,300)}
     throw err;
   }
   return j;
@@ -389,7 +398,7 @@ function askShopKey(){
   var inp=document.getElementById("skey");setTimeout(function(){inp.focus()},60);
   async function go(){
     var k=inp.value.trim();if(!k)return;var b=document.getElementById("skok");b.disabled=true;b.textContent="Checking…";
-    try{await api("ping",{},k);localStorage.setItem("cj_shopkey",k);location.reload()}
+    try{await api("ping",{},k);await saveShopKey(k);location.reload()}
     catch(e){b.disabled=false;b.textContent="Connect";document.getElementById("skmsg").innerHTML='<div class="note err">'+(e.code==="bad_key"?"That key doesn’t match. Check the Setup tab and try again.":esc(e.userText||"Couldn’t reach the café server."))+'</div>'}
   }
   document.getElementById("skok").onclick=go;inp.onkeydown=function(ev){if(ev.key==="Enter")go()};
@@ -1957,7 +1966,7 @@ $("lockbtn").onclick=function(){lockNow();toast("Owner area locked")};
 refreshLockUI();
 renderCats();renderGrid();renderCart();
 initCloud();
-if(!shopKey())setTimeout(askShopKey,600);
+restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 </script>
 </body>
