@@ -281,6 +281,16 @@ pre.rcpt{background:#fbf4e6;border:1px solid var(--line);border-radius:10px;padd
 }
 header{padding-top:max(8px,env(safe-area-inset-top))}
 @media (max-width:600px){header{padding-top:calc(8px + env(safe-area-inset-top))}}
+.tabtools{display:flex;gap:16px;justify-content:flex-end;padding:0 16px 6px}
+.tabtools:empty{display:none}
+.splitrow{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px dashed rgba(58,34,11,.25)}
+.splitrow .nm{flex:1;font-family:var(--hand);font-size:20px;line-height:1.1}
+.splitrow .nm small{display:block;font-family:Manrope,sans-serif;font-size:12.5px;color:var(--muted)}
+.splitrow .st{display:flex;align-items:center;gap:8px}
+.splitrow .st button{width:38px;height:38px;border-radius:10px;background:rgba(92,58,30,.16);font-size:20px;font-weight:800}
+.splitrow .st b{min-width:44px;text-align:center;font-family:var(--mono)}
+.tabpick{display:flex;justify-content:space-between;width:100%;padding:14px 16px;margin:8px 0;border-radius:14px;border:1.5px solid var(--espresso);background:#fbf4e6;font-family:var(--hand);font-size:21px}
+.tabpick span{font-family:var(--mono);font-size:15px}
 </style>
 </head>
 <body>
@@ -319,6 +329,7 @@ header{padding-top:max(8px,env(safe-area-inset-top))}
         </div>
         <div id="loyal"></div>
         <div class="lines" id="lines"></div>
+        <div class="tabtools" id="tabtools"></div>
         <div class="totals" id="totals"></div>
         <div class="actions">
           <button class="btn sec" id="tabbtn">Save tab</button>
@@ -739,6 +750,10 @@ function renderCart(){
   var t=calc(L,null,dsc.total);
   $("totals").innerHTML=(printsUSD(L)?(t.subtotal-printsCRC(L)>0?'<div class="trow"><span>Food &amp; drinks</span><span>'+crc(t.subtotal-printsCRC(L))+'</span></div>':'')+'<div class="trow"><span>Art prints</span><span>'+usdShort(printsUSD(L))+'</span></div>':'<div class="trow"><span>Subtotal</span><span>'+crc(t.subtotal)+'</span></div>')+(S.cart.custom&&L.length?'<div class="trow"><span>'+esc(customLabel(S.cart.custom))+' <button class="linkbtn" id="rmdisc" style="font-size:12px">remove</button></span><span>−'+crc(dsc.customAmount)+'</span></div>':'')+(dsc.loyAmount?'<div class="trow"><span>Loyalty '+esc(rewardName(loy.pos))+' · '+esc(loy.target)+'</span><span>−'+crc(dsc.loyAmount)+'</span></div>':'')+(t.service||!printsUSD(L)?'<div class="trow"><span>Service '+S.settings.servicePct+'%</span><span>'+crc(t.service)+'</span></div>':'')+'<div class="trow big"><span>Total</span><span>'+totalText(L,t.total,null,"CRC")+'</span></div>'+(printsUSD(L)?'':'<div class="trow"><span></span><span class="usd">≈ '+usd(t.usd)+' at ₡'+S.settings.rate+'</span></div>');
   $("paybtn").disabled=!L.length;
+  var nq=L.reduce(function(a,l){return a+l.qty},0),others=S.tabs.filter(function(x){return x.id!==S.cart.tabId});
+  $("tabtools").innerHTML=(nq>=2?'<button class="linkbtn" id="splitbtn">Split check</button>':'')+(L.length&&others.length?'<button class="linkbtn" id="mergebtn">Merge a tab</button>':'');
+  if($("splitbtn"))$("splitbtn").onclick=openSplit;
+  if($("mergebtn"))$("mergebtn").onclick=openMerge;
   if($("rmdisc"))$("rmdisc").onclick=function(){S.cart.custom=null;syncTabFromCart();renderCart()};
   var n=L.reduce(function(a,l){return a+l.qty},0);
   $("mbcount").textContent=n+(n===1?" item":" items")+(S.cart.label?" · "+S.cart.label:"");
@@ -787,6 +802,58 @@ $("tabsbar").addEventListener("click",function(e){
 function stashCurrent(){
   if(S.cart.tabId){var t=S.tabs.find(function(x){return x.id===S.cart.tabId});if(t){t.lines=JSON.parse(JSON.stringify(S.cart.lines));t.customerId=S.cart.customerId;t.custom=S.cart.custom;lsSet("tabs",S.tabs)}}
   else if(S.cart.lines.length){S.tabs.push({id:uid(),label:S.cart.label||("Order "+(S.tabs.length+1)),lines:S.cart.lines,customerId:S.cart.customerId,custom:S.cart.custom,opened:Date.now()});lsSet("tabs",S.tabs);toast("Current order saved as a tab")}
+}
+function cloneLine(l,qty){var x=JSON.parse(JSON.stringify(l));x.key=uid();x.qty=qty;return x}
+function sameLine(a,b){return a.itemId===b.itemId&&a.itemId!=="custom"&&!a.mods.length&&!b.mods.length&&!a.note&&!b.note&&a.price===b.price&&a.usd===b.usd}
+function addLinesInto(target,lines){lines.forEach(function(l){var hit=target.find(function(t){return sameLine(t,l)});if(hit)hit.qty+=l.qty;else target.push(cloneLine(l,l.qty))})}
+function saveCartToTab(){if(!S.cart.tabId)return;var t=S.tabs.find(function(x){return x.id===S.cart.tabId});if(t){t.lines=JSON.parse(JSON.stringify(S.cart.lines));t.customerId=S.cart.customerId;t.custom=S.cart.custom;t.label=S.cart.label||t.label}lsSet("tabs",S.tabs)}
+function openSplit(){
+  var L=S.cart.lines;if(!L.length)return;
+  var pick={},splitName="";L.forEach(function(l){pick[l.key]=0});
+  function picked(){return L.filter(function(l){return pick[l.key]>0}).map(function(l){return cloneLine(l,pick[l.key])})}
+  function rest(){return L.map(function(l){return cloneLine(l,l.qty-pick[l.key])}).filter(function(l){return l.qty>0})}
+  function render(){
+    var P=picked(),R=rest(),tp=calc(P,null,0),ok=P.length&&R.length;
+    modal('<h2>Split the check</h2><div class="sub">Choose what goes on the separate check. Everything else stays on '+esc(S.cart.label||"this order")+'.</div>'+
+      L.map(function(l){return '<div class="splitrow"><div class="nm">'+esc(l.name)+'<small>'+l.qty+' on the order · '+lineAmt(l)+'</small></div><div class="st"><button data-k="'+l.key+'" data-d="-1" aria-label="One less">−</button><b>'+pick[l.key]+'</b><button data-k="'+l.key+'" data-d="1" aria-label="One more">+</button></div></div>'}).join("")+
+      '<div class="trow big" style="margin-top:12px"><span>Separate check</span><span>'+(P.length?totalText(P,tp.total,null,"CRC"):"–")+'</span></div>'+
+      '<div class="field" style="margin-top:10px"><label>Name for the separate check</label><input id="splitname" placeholder="e.g. Ana" value="'+esc(splitName)+'"></div>'+
+      (!ok&&P.length?'<div class="note err">Leave at least one item on the original order. To charge everything, just tap Charge.</div>':'')+
+      '<div class="mrow"><button class="btn ghost" data-close>Cancel</button><button class="btn sec" id="splittab"'+(ok?"":" disabled")+'>Move to new tab</button></div>'+
+      '<div class="mrow" style="margin-top:8px"><button class="btn pri" id="splitpay"'+(ok?"":" disabled")+' style="flex:1">Charge these now</button></div>');
+    var nm=$("splitname");nm.oninput=function(){splitName=nm.value};
+    $("modal").querySelectorAll(".st button").forEach(function(b){b.onclick=function(){var l=L.find(function(x){return x.key===b.dataset.k});pick[l.key]=Math.max(0,Math.min(l.qty,pick[l.key]+(+b.dataset.d)));render()}});
+    $("splittab").onclick=function(){go(false)};$("splitpay").onclick=function(){go(true)};
+  }
+  function go(payNow){
+    var P=picked(),R=rest();if(!P.length||!R.length)return;
+    var base=S.cart.label||("Order "+(S.tabs.length+1)),name=splitName.trim();
+    S.cart.lines=R;
+    if(S.cart.tabId)saveCartToTab();
+    else{S.cart.label=base;S.tabs.push({id:uid(),label:base,lines:JSON.parse(JSON.stringify(R)),customerId:S.cart.customerId,custom:S.cart.custom,opened:Date.now()});S.cart.tabId=S.tabs[S.tabs.length-1].id;lsSet("tabs",S.tabs)}
+    if(payNow){
+      S.cart={lines:P,label:name||(base+" · split"),tabId:null,customerId:null,custom:null};
+      closeModal();renderCart();openCheckout();
+    }else{
+      S.tabs.push({id:uid(),label:name||(base+" · split"),lines:P,customerId:null,custom:null,opened:Date.now()});lsSet("tabs",S.tabs);
+      closeModal();renderCart();toast("Moved to the tab “"+(name||(base+" · split"))+"”");
+    }
+  }
+  render();
+}
+function openMerge(){
+  var others=S.tabs.filter(function(x){return x.id!==S.cart.tabId});if(!others.length)return;
+  modal('<h2>Merge a tab</h2><div class="sub">Its items move onto '+esc(S.cart.label||"this order")+' and that tab closes.</div>'+
+    others.map(function(t){var tot=calc(t.lines,null,discountsFor(t.lines,t.customerId,t.custom).total).total;return '<button class="tabpick" data-t="'+t.id+'">'+esc(t.label)+'<span>'+totalText(t.lines,tot,null,"CRC")+'</span></button>'}).join("")+
+    '<div class="mrow"><button class="btn ghost" data-close>Cancel</button></div>');
+  $("modal").querySelectorAll(".tabpick").forEach(function(b){b.onclick=function(){
+    var t=S.tabs.find(function(x){return x.id===b.dataset.t});if(!t)return;
+    addLinesInto(S.cart.lines,t.lines);
+    if(!S.cart.customerId&&t.customerId)S.cart.customerId=t.customerId;
+    if(!S.cart.custom&&t.custom)S.cart.custom=t.custom;
+    S.tabs=S.tabs.filter(function(x){return x.id!==t.id});lsSet("tabs",S.tabs);
+    saveCartToTab();closeModal();renderCart();toast("“"+t.label+"” merged in");
+  }});
 }
 $("tabbtn").addEventListener("click",function(){
   if(!S.cart.lines.length){toast("Add items first");return}
