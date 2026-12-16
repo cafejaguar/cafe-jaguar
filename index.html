@@ -291,6 +291,9 @@ header{padding-top:max(8px,env(safe-area-inset-top))}
 .splitrow .st b{min-width:44px;text-align:center;font-family:var(--mono)}
 .tabpick{display:flex;justify-content:space-between;width:100%;padding:14px 16px;margin:8px 0;border-radius:14px;border:1.5px solid var(--espresso);background:#fbf4e6;font-family:var(--hand);font-size:21px}
 .tabpick span{font-family:var(--mono);font-size:15px}
+html,body{position:fixed;inset:0;width:100%;overflow:hidden;overscroll-behavior:none}
+.view{overflow:hidden}
+#v-register{overflow:hidden}
 </style>
 </head>
 <body>
@@ -788,7 +791,7 @@ $("closecart").addEventListener("click",function(){$("cart").classList.remove("o
 function renderTabsBar(){
   var h='<span class="lbl">Open tabs</span>';
   if(!S.tabs.length)h+='<span style="color:var(--muted);font-size:13px">None. “Save tab” keeps an order open.</span>';
-  h+=S.tabs.map(function(t){var tot=calc(t.lines,null,discountsFor(t.lines,t.customerId,t.custom).total).total;return '<button class="chip'+(t.id===S.cart.tabId?" on":"")+'" data-t="'+t.id+'">'+esc(t.label)+' · '+crc(tot)+'</button>'}).join("");
+  h+=S.tabs.map(function(t){var tot=calc(t.lines,null,discountsFor(t.lines,t.customerId,t.custom).total).total;return '<button class="chip'+(t.id===S.cart.tabId?" on":"")+'" data-t="'+t.id+'">'+esc(t.label)+' · '+totalText(t.lines,tot,null,"CRC")+'</button>'}).join("");
   $("tabsbar").innerHTML=h;
 }
 $("tabsbar").addEventListener("click",function(e){
