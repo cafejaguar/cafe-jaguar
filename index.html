@@ -720,7 +720,7 @@ $("q").addEventListener("input",function(){S.q=this.value.trim().toLowerCase();r
 function renderGrid(){
   var list=S.q?S.menu.items.filter(function(i){return i.name.toLowerCase().indexOf(S.q)>=0}):S.menu.items.filter(function(i){return i.cat===S.cat});
   var h=list.map(function(i){return '<button class="item'+(i.soldOut?" out":"")+'" data-i="'+i.id+'"><span class="n">'+esc(i.name)+'</span><span class="p">'+(i.soldOut?"Sold out":(i.usd!=null?usdShort(i.usd):crc(i.price)))+'</span></button>'}).join("");
-  if(!S.q) h+='<button class="item custom" data-custom="1"><span class="n">+ Custom item</span><span class="p">Any name & price</span></button>';
+  if(!S.q) h='<button class="item custom" data-custom="1"><span class="n">+ Custom item</span><span class="p">Any name & price</span></button>'+h;
   $("grid").innerHTML=h;
 }
 $("grid").addEventListener("click",function(e){
@@ -872,7 +872,8 @@ function modal(html){$("modal").innerHTML=html;$("scrim").classList.add("on")}
 function resetViewport(){try{if(document.activeElement&&document.activeElement.blur&&document.activeElement!==document.body)document.activeElement.blur()}catch(e){}
   // iPhone keeps the page shifted after the keyboard closes, which makes taps miss the menu. Put it back.
   setTimeout(function(){window.scrollTo(0,0);document.documentElement.scrollTop=0;document.body.scrollTop=0},60)}
-function closeModal(){$("scrim").classList.remove("on");resetViewport()}
+function closeModal(){$("scrim").classList.remove("on");resetViewport();unstickScroll()}
+function unstickScroll(){["grid","cats","lines"].forEach(function(id){var el=$(id);if(!el)return;var y=el.scrollTop;el.style.overflowY="hidden";el.style.overflowX="hidden";requestAnimationFrame(function(){el.style.overflowY="";el.style.overflowX="";el.scrollTop=y})})}
 document.addEventListener("focusout",function(){setTimeout(function(){var a=document.activeElement;if(!a||!/INPUT|TEXTAREA|SELECT/.test(a.tagName)){window.scrollTo(0,0);document.documentElement.scrollTop=0;document.body.scrollTop=0}},80)});
 if(window.visualViewport)window.visualViewport.addEventListener("resize",function(){var a=document.activeElement;if(!a||!/INPUT|TEXTAREA|SELECT/.test(a.tagName))window.scrollTo(0,0)});
 $("scrim").addEventListener("click",function(e){if(e.target===this||e.target.closest("[data-close]"))closeModal()});
@@ -918,7 +919,7 @@ function openCustom(){
     var n=$("cn").value.trim(),p=Math.round(+$("cp").value||0);
     if(!n||p<=0){toast("Add a name and a price");return}
     S.cart.lines.push({key:uid(),itemId:"custom",name:n,cat:$("cc").value,price:p,qty:1,mods:[],note:"",noService:!$("cs").checked});
-    closeModal();renderCart();
+    closeModal();renderCart();renderGrid();var g=$("grid");if(g)g.scrollTop=0;toast(n+" added");
   };
 }
 
