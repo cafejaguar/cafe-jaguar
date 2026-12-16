@@ -489,6 +489,9 @@ function itemPriceCRC(it){return it.usd!=null?Math.round(it.usd*S.settings.rate)
 function lineAmt(l){return l.usd!=null?usdShort(l.usd*l.qty):crc(lineTotal(l))}
 function printsUSD(lines){return lines.reduce(function(a,l){return a+(l.usd!=null?l.usd*l.qty:0)},0)}
 function printsCRC(lines){return lines.reduce(function(a,l){return a+(l.usd!=null?lineTotal(l):0)},0)}
+function splitOf(lines,total,method){var pu=printsUSD(lines);if(!pu)return null;var f=method==="paypal"?1+S.settings.paypalPct/100:1;return {food:total-Math.round(printsCRC(lines)*f),usd:Math.round(pu*f*100)/100}}
+function totalText(lines,total,method,cur,rate){rate=rate||S.settings.rate;var sp=splitOf(lines,total,method);
+  if(cur==="USD")return usd(total/rate);if(!sp)return crc(total);if(sp.food<=0)return usdShort(sp.usd);return crc(sp.food)+" + "+usdShort(sp.usd)}
 function lineUnit(l){return l.price+l.mods.reduce(function(a,m){return a+m.price},0)}
 function lineTotal(l){return lineUnit(l)*l.qty}
 function toast(msg){var t=$("toast");t.textContent=msg;t.classList.add("on");clearTimeout(toast._t);toast._t=setTimeout(function(){t.classList.remove("on")},2200)}
@@ -734,12 +737,12 @@ function renderCart(){
   renderLoyal(loy);
   var dsc=discountsFor(L,S.cart.customerId,S.cart.custom);
   var t=calc(L,null,dsc.total);
-  $("totals").innerHTML=(printsUSD(L)?'<div class="trow"><span>Food &amp; drinks</span><span>'+crc(t.subtotal-printsCRC(L))+'</span></div><div class="trow"><span>Art prints (USD)</span><span>'+usdShort(printsUSD(L))+' = '+crc(printsCRC(L))+'</span></div>':'')+'<div class="trow"><span>Subtotal</span><span>'+crc(t.subtotal)+'</span></div>'+(S.cart.custom&&L.length?'<div class="trow"><span>'+esc(customLabel(S.cart.custom))+' <button class="linkbtn" id="rmdisc" style="font-size:12px">remove</button></span><span>−'+crc(dsc.customAmount)+'</span></div>':'')+(dsc.loyAmount?'<div class="trow"><span>Loyalty '+esc(rewardName(loy.pos))+' · '+esc(loy.target)+'</span><span>−'+crc(dsc.loyAmount)+'</span></div>':'')+'<div class="trow"><span>Service '+S.settings.servicePct+'%</span><span>'+crc(t.service)+'</span></div><div class="trow big"><span>Total</span><span>'+crc(t.total)+'</span></div><div class="trow"><span></span><span class="usd">≈ '+usd(t.usd)+' at ₡'+S.settings.rate+'</span></div>';
+  $("totals").innerHTML=(printsUSD(L)?(t.subtotal-printsCRC(L)>0?'<div class="trow"><span>Food &amp; drinks</span><span>'+crc(t.subtotal-printsCRC(L))+'</span></div>':'')+'<div class="trow"><span>Art prints</span><span>'+usdShort(printsUSD(L))+'</span></div>':'<div class="trow"><span>Subtotal</span><span>'+crc(t.subtotal)+'</span></div>')+(S.cart.custom&&L.length?'<div class="trow"><span>'+esc(customLabel(S.cart.custom))+' <button class="linkbtn" id="rmdisc" style="font-size:12px">remove</button></span><span>−'+crc(dsc.customAmount)+'</span></div>':'')+(dsc.loyAmount?'<div class="trow"><span>Loyalty '+esc(rewardName(loy.pos))+' · '+esc(loy.target)+'</span><span>−'+crc(dsc.loyAmount)+'</span></div>':'')+(t.service||!printsUSD(L)?'<div class="trow"><span>Service '+S.settings.servicePct+'%</span><span>'+crc(t.service)+'</span></div>':'')+'<div class="trow big"><span>Total</span><span>'+totalText(L,t.total,null,"CRC")+'</span></div>'+(printsUSD(L)?'':'<div class="trow"><span></span><span class="usd">≈ '+usd(t.usd)+' at ₡'+S.settings.rate+'</span></div>');
   $("paybtn").disabled=!L.length;
   if($("rmdisc"))$("rmdisc").onclick=function(){S.cart.custom=null;syncTabFromCart();renderCart()};
   var n=L.reduce(function(a,l){return a+l.qty},0);
   $("mbcount").textContent=n+(n===1?" item":" items")+(S.cart.label?" · "+S.cart.label:"");
-  $("mbtotal").textContent=crc(t.total)+"  ›";
+  $("mbtotal").textContent=totalText(L,t.total,null,"CRC")+"  ›";
   renderTabsBar();
 }
 $("lines").addEventListener("click",function(e){var b=e.target.closest(".line");if(b)openLine(b.dataset.k)});
@@ -884,18 +887,19 @@ function openCharge(pre){
   function method(){return st.kind==="cash"?(st.cur==="USD"?"cash_usd":"cash_crc"):st.kind}
   var dsc=discountsFor(S.cart.lines,S.cart.customerId,S.cart.custom);
   function totals(){return calc(S.cart.lines,method(),dsc.total)}
+  function dueCRC(t){var sp=splitOf(S.cart.lines,t.total,method());return sp?Math.max(0,sp.food):t.total}
   function render(){
     var t=totals(),isUsd=st.cur==="USD",cash=st.kind==="cash";
     var quick="";
-    if(cash&&!isUsd)quick=[["Exact",t.total],["₡5,000",5000],["₡10,000",10000],["₡20,000",20000]].filter(function(q){return q[1]>=t.total||q[0]==="Exact"}).map(function(q){return '<button data-v="'+q[1]+'">'+q[0]+'</button>'}).join("");
+    if(cash&&!isUsd)quick=[["Exact",dueCRC(t)],["₡5,000",5000],["₡10,000",10000],["₡20,000",20000]].filter(function(q){return q[1]>=dueCRC(t)||q[0]==="Exact"}).map(function(q){return '<button data-v="'+q[1]+'">'+q[0]+'</button>'}).join("");
     if(cash&&isUsd)quick=[5,10,20,25,30,40,50,100].filter(function(v){return v>=t.usd}).slice(0,5).map(function(v){return '<button data-v="'+v+'">$'+v+'</button>'}).join("");
     modal('<h2>Charge</h2><div class="sub">'+esc(S.cart.label||"Walk-in order")+'</div>'+
-      (printsUSD(S.cart.lines)?'<div class="trow"><span>Food &amp; drinks</span><span>'+crc(t.subtotal-printsCRC(S.cart.lines))+'</span></div><div class="trow"><span>Art prints (USD)</span><span>'+usdShort(printsUSD(S.cart.lines))+' = '+crc(printsCRC(S.cart.lines))+'</span></div>':'')+'<div class="trow"><span>Subtotal</span><span>'+crc(t.subtotal)+'</span></div>'+
+      (printsUSD(S.cart.lines)?(t.subtotal-printsCRC(S.cart.lines)>0?'<div class="trow"><span>Food &amp; drinks</span><span>'+crc(t.subtotal-printsCRC(S.cart.lines))+'</span></div>':'')+'<div class="trow"><span>Art prints</span><span>'+usdShort(printsUSD(S.cart.lines))+'</span></div>':'<div class="trow"><span>Subtotal</span><span>'+crc(t.subtotal)+'</span></div>')+
       (dsc.customAmount?'<div class="trow"><span>'+esc(customLabel(S.cart.custom))+'</span><span>−'+crc(dsc.customAmount)+'</span></div>':"")+
       (dsc.loyAmount?'<div class="trow"><span>Loyalty '+esc(rewardName(loy.pos))+' · '+esc(loy.target)+'</span><span>−'+crc(dsc.loyAmount)+'</span></div>':"")+
-      '<div class="trow"><span>Service '+S.settings.servicePct+'%</span><span>'+crc(t.service)+'</span></div>'+
+      (t.service||!printsUSD(S.cart.lines)?'<div class="trow"><span>Service '+S.settings.servicePct+'%</span><span>'+crc(t.service)+'</span></div>':'')+
       (t.fee?'<div class="trow"><span>PayPal '+S.settings.paypalPct+'%</span><span>'+crc(t.fee)+'</span></div>':"")+
-      '<div class="usdbig"><span>Total in '+(isUsd?"dollars":"colones")+'</span><b>'+(isUsd?usd(t.usd):crc(t.total))+'</b><small>'+(isUsd?crc(t.total):usd(t.usd))+' · ₡'+S.settings.rate+' per dollar</small></div>'+
+      '<div class="usdbig"><span>Total'+(printsUSD(S.cart.lines)&&!isUsd?"":" in "+(isUsd?"dollars":"colones"))+'</span><b>'+totalText(S.cart.lines,t.total,method(),st.cur)+'</b><small>'+(printsUSD(S.cart.lines)?'Art prints are always charged in dollars':(isUsd?crc(t.total):usd(t.usd))+' · ₡'+S.settings.rate+' per dollar')+'</small></div>'+
       '<div class="field" style="margin-top:12px"><label>Currency</label></div><div class="seg2" id="curseg"><button data-cur="CRC" class="'+(!isUsd?"on":"")+'">₡ Colones</button><button data-cur="USD" class="'+(isUsd?"on":"")+'">$ Dollars</button></div>'+
       '<div class="field" style="margin-top:10px"><label>Paid by</label></div><div class="seg2 three" id="kindseg">'+[["cash","Cash"],["sinpe","SINPE"],["paypal","PayPal"]].map(function(k){return '<button data-k="'+k[0]+'" class="'+(st.kind===k[0]?"on":"")+'">'+k[1]+(k[0]==="paypal"?'<small>+'+S.settings.paypalPct+'%</small>':"")+'</button>'}).join("")+'</div>'+
       (cash?'<div class="field" style="margin-top:12px"><label>Customer pays with ('+(isUsd?"$":"₡")+')</label><input id="recv" type="text" inputmode="'+(isUsd?"decimal":"numeric")+'" autocomplete="off" placeholder="'+(isUsd?"e.g. 20":"e.g. 12.000")+'"><div class="quick" id="quick">'+quick+'</div></div><div id="chg"></div>':"")+
@@ -925,14 +929,14 @@ function openCharge(pre){
   function updatePayBtn(){
     var b=$("payok");if(!b)return;var owed=false;
     var t=totals(),isUsd=st.cur==="USD",r=$("recv");
-    if(r){var v=parseAmount(r.value,isUsd);if(v>0)owed=(isUsd?v*S.settings.rate-t.total:v-t.total)<0}
+    if(r){var v=parseAmount(r.value,isUsd);if(v>0)owed=(isUsd?v*S.settings.rate-t.total:v-dueCRC(t))<0}
     b.disabled=owed||emailBad();
     b.textContent=st.email&&!emailBad()?"Confirm paid & email":"Confirm paid";
   }
   function updateChange(){
     var t=totals(),isUsd=st.cur==="USD",r=$("recv"),box=$("chg");if(!r||!box)return;
     var v=parseAmount(r.value,isUsd),change=null;
-    if(v>0)change=isUsd?v*S.settings.rate-t.total:v-t.total;
+    if(v>0)change=isUsd?v*S.settings.rate-t.total:v-dueCRC(t);
     box.innerHTML=change===null?"":'<div class="change'+(change<0?" neg":"")+'"><span>'+(change<0?"Still owed":"Give change")+'</span><span>'+crc(Math.abs(change))+(isUsd&&change>0?' <small style="font-weight:600">('+usd(change/S.settings.rate)+')</small>':"")+'</span></div>'+
       (v>0?'<div style="font-size:12.5px;color:var(--muted);margin-top:4px">Paying '+(isUsd?usd(v):crc(v))+'</div>':"");
     updatePayBtn();
@@ -956,13 +960,13 @@ function completeOrder(method,received,currency,source,mail){
     var cu=S.customers[o.customerId];cu.lastSeen=now.getTime();saveCustomer(cu)}
   if(mail&&mail.email&&EMAIL_RE.test(mail.email)){o.email=mail.email;o.optIn=!!mail.optIn;
     if(o.customerId){var cu2=S.customers[o.customerId];if(cu2&&(cu2.email||"").toLowerCase()!==o.email.toLowerCase()&&!cu2.email){cu2.email=o.email;cu2.optIn=o.optIn;saveCustomer(cu2)}}}
-  if(method==="cash_crc"&&received)o.change=received-t.total;
+  if(method==="cash_crc"&&received){var spo=splitOf(o.lines,t.total,method);o.change=received-(spo?Math.max(0,spo.food):t.total)}
   if(method==="cash_usd"&&received)o.change=Math.round(received*rate-t.total);
   saveOrder(o);
   if(S.cart.tabId){S.tabs=S.tabs.filter(function(x){return x.id!==S.cart.tabId});lsSet("tabs",S.tabs)}
   S.cart={lines:[],label:"",tabId:null,customerId:null,custom:null};
   renderCart();$("cart").classList.remove("open");
-  modal('<h2>Paid '+(o.currency==="USD"?usd(o.total/o.rate):crc(o.total))+'</h2><div class="sub">'+payLabel(o)+(o.label?" · "+esc(o.label):"")+'</div>'+
+  modal('<h2>Paid '+totalText(o.lines,o.total,o.method,o.currency,o.rate)+'</h2><div class="sub">'+payLabel(o)+(o.label?" · "+esc(o.label):"")+'</div>'+
     (o.change>0?'<div class="change"><span>Give change</span><span>'+crc(o.change)+'</span></div>':"")+
     (loy?'<div class="lcard" style="margin-top:12px"><div class="lhead"><span class="lname">'+esc(loy.customer.name)+'</span></div>'+beanRow(o.cardFilled,0)+'<div class="lmsg">'+(o.bean?(o.bean===10?"Card complete! A fresh card starts next visit.":"Bean "+o.bean+" stamped."):"No new bean, already visited today.")+(o.reward?" Used "+esc(rewardName(o.reward.pos))+" on "+esc(o.reward.target)+" (−"+crc(o.reward.amount)+").":"")+'</div></div>':"")+
     (mail&&o.email?'<div class="note" id="pdstat" style="background:rgba(57,34,10,.08)">Sending the receipt to '+esc(o.email)+'…</div>':"")+
@@ -997,14 +1001,14 @@ function receiptText(o){
     "Order #"+o.id.toUpperCase(),"-".repeat(W)];
   o.lines.forEach(function(l){t.push(row(l.qty+"x "+l.name,lineAmt(l)));l.mods.forEach(function(m){t.push("   + "+m.name)});if(l.note)t.push("   ("+l.note+")")});
   t.push("-".repeat(W));
-  var pu=printsUSD(o.lines);if(pu){t.push(row("Food & drinks",crc(o.subtotal-printsCRC(o.lines))));t.push(row("Art prints",usdShort(pu)+" = "+crc(printsCRC(o.lines))))}
-  t.push(row("Subtotal",crc(o.subtotal)));
+  var pu=printsUSD(o.lines);if(pu){if(o.subtotal-printsCRC(o.lines)>0)t.push(row("Food & drinks",crc(o.subtotal-printsCRC(o.lines))));t.push(row("Art prints",usdShort(pu)))}
+  else t.push(row("Subtotal",crc(o.subtotal)));
   if(o.custom)t.push(row("Discount "+(o.custom.type==="pct"?o.custom.value+"%":""),"-"+crc(o.custom.amount)));
   if(o.reward)t.push(row("Loyalty "+rewardName(o.reward.pos),"-"+crc(o.reward.amount)));
-  t.push(row("Service "+(o.servicePct!=null?o.servicePct:10)+"%",crc(o.service)));
+  if(o.service||!pu)t.push(row("Service "+(o.servicePct!=null?o.servicePct:10)+"%",crc(o.service)));
   if(o.fee)t.push(row("PayPal fee",crc(o.fee)));
-  t.push(row("TOTAL",crc(o.total)));
-  t.push(row("",usd(o.total/o.rate)+" at ₡"+o.rate));
+  t.push(row("TOTAL",totalText(o.lines,o.total,o.method,o.currency,o.rate)));
+  if(!printsUSD(o.lines))t.push(row("",(o.currency==="USD"?crc(o.total):usd(o.total/o.rate))+" at ₡"+o.rate));
   t.push("");t.push("Paid with "+payLabel(o));
   if(o.method==="cash_usd"&&o.received)t.push(row("Received",usd(o.received)));
   if(o.method==="cash_crc"&&o.received)t.push(row("Received",crc(o.received)));
@@ -1103,16 +1107,16 @@ function drawReceipt(ctx,o,W,H){
     y+=12;dashed(y);
   });
   function row(label,val,yy){ctx.textAlign="left";ctx.font="15px "+RC.body;ctx.fillStyle=RC.ink;ctx.fillText(label,L,yy);amount(val,yy)}
-  var pu=printsUSD(o.lines);if(pu){y+=28;row("Food & drinks",crc(o.subtotal-printsCRC(o.lines)),y);y+=26;row("Art prints (USD)",usdShort(pu)+" = "+crc(printsCRC(o.lines)),y)}
-  y+=28;row("Subtotal",crc(o.subtotal),y);
+  var pu=printsUSD(o.lines);y+=2;if(pu){if(o.subtotal-printsCRC(o.lines)>0){y+=26;row("Food & drinks",crc(o.subtotal-printsCRC(o.lines)),y)}y+=26;row("Art prints",usdShort(pu),y)}
+  else{y+=26;row("Subtotal",crc(o.subtotal),y)}
   if(o.custom){y+=26;row("Discount"+(o.custom.type==="pct"?" "+o.custom.value+"%":"")+(o.custom.reason?" · "+o.custom.reason:""),"−"+crc(o.custom.amount),y)}
   if(o.reward){y+=26;row("Loyalty "+rewardName(o.reward.pos)+" · "+o.reward.target,"−"+crc(o.reward.amount),y)}
-  y+=26;row("Service "+(o.servicePct!=null?o.servicePct:10)+"%",crc(o.service),y);
+  if(o.service||!pu){y+=26;row("Service "+(o.servicePct!=null?o.servicePct:10)+"%",crc(o.service),y)}
   if(o.fee){y+=26;row("PayPal fee",crc(o.fee),y)}
   y+=14;ctx.fillStyle=RC.esp;ctx.fillRect(L,y,R-L,2);
   var inUsd=o.currency==="USD";
-  y+=38;ctx.textAlign="left";ctx.font="34px "+RC.hand;ctx.fillStyle=RC.ink;ctx.fillText("Total",L,y);amount(inUsd?usd(o.total/o.rate):crc(o.total),y,28);
-  y+=22;ctx.font="13px "+RC.mono;ctx.fillStyle=RC.muted;ctx.textAlign="right";ctx.fillText((inUsd?crc(o.total):usd(o.total/o.rate))+" · ₡"+o.rate+" per dollar",R,y);
+  y+=38;ctx.textAlign="left";ctx.font="34px "+RC.hand;ctx.fillStyle=RC.ink;ctx.fillText("Total",L,y);amount(totalText(o.lines,o.total,o.method,o.currency,o.rate),y,28);
+  y+=22;ctx.font="13px "+RC.mono;ctx.fillStyle=RC.muted;ctx.textAlign="right";ctx.fillText(printsUSD(o.lines)?"Art prints are always in US dollars":(inUsd?crc(o.total):usd(o.total/o.rate))+" · ₡"+o.rate+" per dollar",R,y);
   var paid="Paid with "+payLabel(o)+(o.method==="cash_usd"&&o.received?" · received "+usd(o.received):"")+(o.method==="cash_crc"&&o.received?" · received "+crc(o.received):"")+(o.change>0?" · change "+crc(o.change):"");
   y+=24;ctx.textAlign="left";ctx.font="13.5px "+RC.body;ctx.fillText(paid,L,y);
   // loyalty
@@ -1205,7 +1209,7 @@ function receiptHTML(o,withLogo){
     '<div style="font-family:'+SER+';font-size:12px;letter-spacing:3px;color:'+ink+';padding-top:8px">SPECIALTY COFFEE &amp; ART GALLERY</div>'+
     '<div style="font-family:'+B+';font-size:12px;color:'+muted+';padding-top:4px">Playa Chiquita, Costa Rica</div></td></tr>'+
   '<tr><td align="center" style="padding:20px 28px 4px"><div style="font-family:'+SER+';font-size:24px;color:'+bean+'">Thank you for visiting!</div>'+
-    '<div style="font-family:'+B+';font-size:15px;color:'+ink+';padding-top:10px;line-height:1.5">Your receipt for <b style="font-family:'+M+'">'+(o.currency==="USD"?usd(o.total/o.rate):crc(o.total))+'</b> is attached as a PDF.</div>'+
+    '<div style="font-family:'+B+';font-size:15px;color:'+ink+';padding-top:10px;line-height:1.5">Your receipt for <b style="font-family:'+M+'">'+totalText(o.lines,o.total,o.method,o.currency,o.rate)+'</b> is attached as a PDF.</div>'+
     '<div style="font-family:'+B+';font-size:12.5px;color:'+muted+';padding-top:4px">'+d.toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric"})+' · Order #'+o.id.toUpperCase()+'</div>'+
     (o.customerId?'<div style="font-family:'+B+';font-size:13.5px;color:'+ink+';padding-top:12px">&#9749; '+esc(loyaltyMessage(o))+'</div>':"")+'</td></tr>'+
   '<tr><td align="center" style="padding:22px 28px 6px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1e3c8;border-radius:12px"><tr><td align="center" style="padding:20px 18px">'+
@@ -1248,7 +1252,7 @@ function openReceipt(o){
   function mailto(){return "mailto:"+encodeURIComponent(st.email)+"?subject="+encodeURIComponent("Your receipt from Café Jaguar")+"&body="+encodeURIComponent(receiptText(o))}
   function render(){
     var ok=EMAIL_RE.test(st.email);
-    modal('<h2>Email receipt</h2><div class="sub">'+crc(o.total)+' · '+payLabel(o)+(o.receiptSentAt?' · last sent '+new Date(o.receiptSentAt).toLocaleString("en-US",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}):"")+'</div>'+
+    modal('<h2>Email receipt</h2><div class="sub">'+totalText(o.lines,o.total,o.method,o.currency,o.rate)+' · '+payLabel(o)+(o.receiptSentAt?' · last sent '+new Date(o.receiptSentAt).toLocaleString("en-US",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"}):"")+'</div>'+
       '<div class="field"><label>Customer email</label><input id="remail" type="email" inputmode="email" autocomplete="off" value="'+esc(st.email)+'" placeholder="name@example.com"></div>'+
       '<label class="check"><input type="checkbox" id="roptin"'+(st.optIn?" checked":"")+'> They’d like news and events from Café Jaguar</label>'+
       '<button class="linkbtn" id="rprev">'+(st.preview?"Hide preview":"Preview the PDF receipt")+'</button>'+
@@ -1321,7 +1325,7 @@ function renderSales(){
     '<div class="card"><h3>Orders</h3><p class="hint">Tap an order to see it or void a mistake.</p>'+
     (list.length?'<table><tr><th>Time</th><th>Items</th><th>Paid</th><th class="r">Total</th></tr>'+list.slice().reverse().map(function(o){
       var d=new Date(o.ts);var items=o.lines.map(function(l){return (l.qty>1?l.qty+"× ":"")+l.name}).join(", ");
-      return '<tr class="click'+(o.voided?" void":"")+'" data-o="'+o.id+'"><td>'+pad(d.getHours())+':'+pad(d.getMinutes())+'</td><td>'+(o.label?'<span class="tag">'+esc(o.label)+'</span> ':"")+esc(items)+'</td><td>'+payLabel(o)+'</td><td class="r">'+crc(o.total)+'</td></tr>'}).join("")+'</table>':'<div class="empty">No orders on this day.</div>')+'</div>';
+      return '<tr class="click'+(o.voided?" void":"")+'" data-o="'+o.id+'"><td>'+pad(d.getHours())+':'+pad(d.getMinutes())+'</td><td>'+(o.label?'<span class="tag">'+esc(o.label)+'</span> ':"")+esc(items)+'</td><td>'+payLabel(o)+'</td><td class="r">'+totalText(o.lines,o.total,o.method,o.currency,o.rate)+'</td></tr>'}).join("")+'</table>':'<div class="empty">No orders on this day.</div>')+'</div>';
   $("salespage").innerHTML=h;
   $("dprev").onclick=function(){salesDay=shiftDay(salesDay,-1);renderSales()};
   $("dnext").onclick=function(){if(salesDay<today){salesDay=shiftDay(salesDay,1);renderSales()}};
@@ -1331,7 +1335,7 @@ function renderSales(){
 function kpi(l,v,s){return '<div class="kpi"><div class="l">'+esc(l)+'</div><div class="v">'+v+'</div><div class="s">'+(s||"&nbsp;")+'</div></div>'}
 function openOrder(day,id){
   var o=S.days[day]&&S.days[day][id];if(!o)return;var d=new Date(o.ts);
-  modal('<h2>'+crc(o.total)+(o.voided?' <span class="tag">VOIDED</span>':"")+'</h2><div class="sub">'+d.toLocaleString("en-US",{weekday:"short",hour:"2-digit",minute:"2-digit"})+' · '+payLabel(o)+(o.label?" · "+esc(o.label):"")+(o.email?" · "+esc(o.email):"")+(o.source?" · found us: "+esc(sourceName(o.source)):"")+(o.customerId&&S.customers[o.customerId]?" · card: "+esc(S.customers[o.customerId].name)+(o.bean?" (bean "+o.bean+")":""):"")+'</div><table>'+
+  modal('<h2>'+totalText(o.lines,o.total,o.method,o.currency,o.rate)+(o.voided?' <span class="tag">VOIDED</span>':"")+'</h2><div class="sub">'+d.toLocaleString("en-US",{weekday:"short",hour:"2-digit",minute:"2-digit"})+' · '+payLabel(o)+(o.label?" · "+esc(o.label):"")+(o.email?" · "+esc(o.email):"")+(o.source?" · found us: "+esc(sourceName(o.source)):"")+(o.customerId&&S.customers[o.customerId]?" · card: "+esc(S.customers[o.customerId].name)+(o.bean?" (bean "+o.bean+")":""):"")+'</div><table>'+
     o.lines.map(function(l){return '<tr><td>'+l.qty+'× '+esc(l.name)+(l.mods.length?'<div style="font-size:12.5px;color:var(--ink2)">'+esc(l.mods.map(function(m){return m.name}).join(", "))+'</div>':"")+'</td><td class="r">'+lineAmt(l)+'</td></tr>'}).join("")+
     (o.custom?'<tr><td>'+esc(customLabel(o.custom))+'</td><td class="r">−'+crc(o.custom.amount)+'</td></tr>':'')+
     (o.reward?'<tr><td>Loyalty '+esc(rewardName(o.reward.pos))+' · '+esc(o.reward.target)+'</td><td class="r">−'+crc(o.reward.amount)+'</td></tr>':'')+
