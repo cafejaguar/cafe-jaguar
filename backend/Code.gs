@@ -305,3 +305,151 @@ function htmlReport_(r, last, pretty) {
     '<tr><td align="center" style="padding:4px 24px 24px"><a href="' + sheet + '" style="display:inline-block;border:1.5px solid ' + esp + ';border-radius:999px;padding:10px 22px;font-family:' + B + ';font-weight:bold;font-size:14px;color:' + esp + ';text-decoration:none;background:#fbf4e6">Open the sales spreadsheet</a></td></tr>' +
     '</table></td></tr></table></body></html>';
 }
+
+// ---------- expenses from email ----------
+// Every hour, checkExpenseEmails looks in the café Gmail for receipts and adds them to Costs in the POS:
+//  1. Costa Rican electronic invoices (the .xml file suppliers attach) are read exactly.
+//  2. Any other receipt: put the Gmail label "POS/Expense" on it (or forward it to yourself and label it);
+//     the script reads the total from the email.
+// After each run it emails NOTIFY_TO a list of what it added. Processed emails get the label "POS/Expense added".
+var NOTIFY_TO = 'cafejaguar.art@gmail.com';
+var EXP_LABEL = 'POS/Expense', EXP_DONE = 'POS/Expense added', EXP_SKIP = 'POS/Not an expense';
+
+function checkExpenseEmails() {
+  var done = GmailApp.getUserLabelByName(EXP_DONE) || GmailApp.createLabel(EXP_DONE);
+  GmailApp.getUserLabelByName(EXP_LABEL) || GmailApp.createLabel(EXP_LABEL);
+  GmailApp.getUserLabelByName(EXP_SKIP) || GmailApp.createLabel(EXP_SKIP);
+  var props = PropertiesService.getScriptProperties(), since = props.getProperty('EXP_SINCE');
+  if (!since) { since = String(Math.floor(Date.now() / 1000)); props.setProperty('EXP_SINCE', since); } // only emails from now on
+  var q = '-label:"' + EXP_DONE + '" -label:"' + EXP_SKIP + '" -from:me ((after:' + since + ' has:attachment filename:xml) OR label:"' + EXP_LABEL + '")';
+  var threads = GmailApp.search(q, 0, 40), added = [], unread = [];
+  threads.forEach(function (th) {
+    var labeled = th.getLabels().some(function (l) { return l.getName() === EXP_LABEL; });
+    var gotOne = false;
+    th.getMessages().forEach(function (msg) {
+      var inv = invoicesFrom_(msg);
+      inv.forEach(function (e) { if (addExpense_(e)) { added.push(e); } gotOne = true; });
+      if (!inv.length && labeled) {
+        var e = looseReceipt_(msg);
+        if (e) { if (addExpense_(e)) added.push(e); gotOne = true; }
+        else unread.push({ subject: msg.getSubject(), from: msg.getFrom() });
+      }
+    });
+    if (gotOne || labeled) th.addLabel(done);
+  });
+  if (added.length || unread.length) notifyExpenses_(added, unread);
+}
+
+function tagText_(xml, name) {
+  var m = xml.match(new RegExp('<(?:\\w+:)?' + name + '(?:\\s[^>]*)?>([\\s\\S]*?)</(?:\\w+:)?' + name + '>'));
+  return m ? m[1].trim() : '';
+}
+function tagAll_(xml, name) {
+  var re = new RegExp('<(?:\\w+:)?' + name + '(?:\\s[^>]*)?>([\\s\\S]*?)</(?:\\w+:)?' + name + '>', 'g'), out = [], m;
+  while ((m = re.exec(xml))) out.push(m[1].trim());
+  return out;
+}
+function unxml_(s) { return String(s || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'"); }
+
+// Reads a Costa Rican electronic invoice (Factura / Tiquete electrónico) from its XML text.
+function parseEInvoice_(xml) {
+  if (!/<(?:\w+:)?(FacturaElectronica|TiqueteElectronico|FacturaElectronicaCompra)[\s>]/.test(xml)) return null;
+  var total = parseFloat(tagText_(xml, 'TotalComprobante'));
+  if (!(total > 0)) return null;
+  var emisor = tagText_(xml, 'Emisor'), resumen = tagText_(xml, 'ResumenFactura');
+  var cur = tagText_(resumen, 'CodigoMoneda') || 'CRC';
+  var rate = parseFloat(tagText_(resumen, 'TipoCambio')) || 0;
+  var lines = tagAll_(xml, 'Detalle').map(unxml_);
+  var date = (tagText_(xml, 'FechaEmision') || '').slice(0, 10);
+  return { key: tagText_(xml, 'Clave') || (tagText_(xml, 'NumeroConsecutivo') + total), supplier: unxml_(tagText_(emisor, 'Nombre')) || 'Supplier',
+    number: tagText_(xml, 'NumeroConsecutivo'), date: date, currency: cur === 'USD' ? 'USD' : 'CRC', amountOrig: Math.round(total * 100) / 100, rate: rate,
+    lines: lines, source: 'Electronic invoice' };
+}
+
+function invoicesFrom_(msg) {
+  var out = [];
+  msg.getAttachments({ includeInlineImages: false }).forEach(function (a) {
+    var n = (a.getName() || '').toLowerCase();
+    if (!/\.xml$/.test(n) && !/xml/.test(a.getContentType() || '')) return;
+    var e = null;
+    try { e = parseEInvoice_(a.getDataAsString('UTF-8')); } catch (err) { e = null; }
+    if (e) { if (!e.date) e.date = Utilities.formatDate(msg.getDate(), TZ, 'yyyy-MM-dd'); e.emailSubject = msg.getSubject(); out.push(e); }
+  });
+  return out;
+}
+
+// For labelled emails without an invoice file: find the total in the text.
+function looseReceipt_(msg) {
+  var text = (msg.getPlainBody() || '').replace(/\u00a0/g, ' ');
+  var re = /(total(?:\s+a\s+pagar|\s+pagado|\s+amount|\s+due|\s+comprobante)?|monto\s+total|importe)\s*[:\-]?\s*(₡|CRC|US\$|USD|\$|¢)?\s*([0-9][0-9.,\s]*[0-9])/gi, m, best = null;
+  while ((m = re.exec(text))) {
+    var cur = /\$|USD/i.test(m[2] || '') ? 'USD' : 'CRC', n = toNumber_(m[3], cur);
+    if (n > 0 && (!best || n >= best.n)) best = { n: n, cur: cur };
+  }
+  if (!best) return null;
+  var from = msg.getFrom().replace(/<.*>/, '').replace(/"/g, '').trim() || msg.getFrom();
+  return { key: 'mail-' + msg.getId(), supplier: from, number: '', date: Utilities.formatDate(msg.getDate(), TZ, 'yyyy-MM-dd'),
+    currency: best.cur, amountOrig: best.n, rate: 0, lines: [msg.getSubject()], source: 'Email receipt', emailSubject: msg.getSubject() };
+}
+function toNumber_(s, cur) {
+  s = String(s).replace(/\s/g, '');
+  var lastDot = s.lastIndexOf('.'), lastComma = s.lastIndexOf(',');
+  var dec = lastDot > lastComma ? '.' : ',';
+  var tail = s.length - 1 - Math.max(lastDot, lastComma);
+  if (Math.max(lastDot, lastComma) < 0 || tail === 3) return parseFloat(s.replace(/[.,]/g, ''));
+  return parseFloat(s.split(dec === '.' ? ',' : '.').join('').replace(dec, '.'));
+}
+
+var EXP_RULES = [
+  ['utilities', /\b(ICE|kolbi|k\u00f6lbi|CNFL|AyA|acueducto|JASEC|electricidad|liberty|telecable|cabletica|claro|movistar|internet|agua)\b/i],
+  ['marketing', /\b(facebook|meta platforms|instagram|google ads|publicidad|imprenta)\b/i],
+  ['equipment', /\b(ferreter|EPA|herramienta|reparaci|mantenimiento|repuesto)/i],
+  ['supplies', /\b(desechable|vaso|empaque|bolsa|servilleta|limpieza|detergente|cloro|papel)/i],
+  ['fees', /\b(comisi[o\u00f3]n|paypal|banco|BAC|BCR|Banco Nacional)\b/i],
+  ['taxes', /\b(municipalidad|patente|hacienda|impuesto|permiso)\b/i],
+  ['ingredients', /\b(supermercado|walmart|maxi ?pal[i\u00ed]|auto ?mercado|m[a\u00e1]s ?x ?menos|pricesmart|carnicer|leche|caf[e\u00e9]|fruta|verdura|harina|az[u\u00fa]car|huevo|queso|pan|dos pinos|coopeleche)/i]
+];
+function guessCat_(e) {
+  var text = e.supplier + ' ' + (e.lines || []).join(' ');
+  for (var i = 0; i < EXP_RULES.length; i++) if (EXP_RULES[i][1].test(text)) return EXP_RULES[i][0];
+  return 'other';
+}
+
+function addExpense_(e) {
+  var id = 'xm' + String(e.key).replace(/[^A-Za-z0-9]/g, '').slice(-24);
+  if (getDoc_('expenses/' + id).exists) return false;
+  var settings = getDoc_('config/settings'), rate = e.rate || (settings.exists && settings.data.rate) || 400;
+  e.cat = guessCat_(e);
+  e.amount = e.currency === 'USD' ? Math.round(e.amountOrig * rate) : Math.round(e.amountOrig);
+  var items = (e.lines || []).slice(0, 4).join(', ');
+  var now = Date.now();
+  writeDoc_('expenses/' + id, { id: id, date: e.date, cat: e.cat, currency: e.currency, amountOrig: e.amountOrig, amount: e.amount,
+    note: (e.supplier + (items ? ' · ' + items : '')).slice(0, 140), repeat: false, source: 'email', invoice: e.number || '', createdAt: now, updatedAt: now }, false);
+  e.id = id;
+  return true;
+}
+
+function notifyExpenses_(added, unread) {
+  var esp = '#39220a', ink = '#1b120a', muted = '#6f5840', B = 'Helvetica,Arial,sans-serif', S = 'Georgia,serif', M = "'Courier New',Courier,monospace";
+  var CATS = { ingredients: 'Ingredients', rent: 'Rent', utilities: 'Electricity, water & internet', staff: 'Staff', supplies: 'Cups, packaging & cleaning',
+    equipment: 'Equipment & repairs', art: 'Art & merch', marketing: 'Marketing', fees: 'Bank & PayPal fees', taxes: 'Taxes & permits', other: 'Other' };
+  function money(e) { return e.currency === 'USD' ? usd_(e.amountOrig) + ' (' + crc_(e.amount) + ')' : crc_(e.amount); }
+  var rows = added.map(function (e) {
+    return '<tr><td style="padding:10px 0;border-bottom:1px solid #d9c09a;font-family:' + B + ';font-size:14px;color:' + ink + '"><b>' + esc_(e.supplier) + '</b><br><span style="color:' + muted + ';font-size:12.5px">' +
+      esc_(e.date + ' · ' + CATS[e.cat] + ' · ' + e.source + ((e.lines || []).length ? ' · ' + e.lines.slice(0, 3).join(', ') : '')) + '</span></td>' +
+      '<td align="right" valign="top" style="padding:10px 0;border-bottom:1px solid #d9c09a;font-family:' + M + ';font-size:14px;font-weight:bold;color:' + ink + ';white-space:nowrap">' + money(e) + '</td></tr>';
+  }).join('');
+  var miss = unread.map(function (u) { return '<li style="margin:4px 0">' + esc_(u.subject || '(no subject)') + ' <span style="color:' + muted + '">· ' + esc_(u.from) + '</span></li>'; }).join('');
+  var sum = added.reduce(function (a, e) { return a + e.amount; }, 0);
+  var html = '<!DOCTYPE html><html><body style="margin:0;background:#d6b994"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#d6b994"><tr><td align="center" style="padding:20px 10px">' +
+    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#e6d1ae;border:1px solid #b39470;border-radius:14px"><tr><td style="padding:24px">' +
+    '<div style="font-family:' + S + ';font-size:12px;letter-spacing:3px;color:' + muted + '">EXPENSES FROM EMAIL</div>' +
+    '<div style="font-family:' + S + ';font-size:24px;color:' + esp + ';padding:4px 0 2px">' + (added.length ? added.length + ' expense' + (added.length > 1 ? 's' : '') + ' added · ' + crc_(sum) : 'Receipts to check') + '</div>' +
+    (added.length ? '<div style="font-family:' + B + ';font-size:13px;color:' + muted + '">They’re in Costs in the POS. Wrong amount or type? Tap the expense there to fix or delete it.</div>' +
+      '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:12px">' + rows + '</table>' : '') +
+    (miss ? '<div style="font-family:' + B + ';font-size:14px;color:' + ink + ';padding-top:16px"><b>Couldn’t find a total in:</b><ul style="padding-left:18px;margin:6px 0">' + miss + '</ul><span style="color:' + muted + ';font-size:13px">Add these by hand with + Expense.</span></div>' : '') +
+    '</td></tr></table></td></tr></table></body></html>';
+  var subject = added.length ? 'Expense' + (added.length > 1 ? 's' : '') + ' added: ' + added.map(function (e) { return e.supplier + ' ' + money(e); }).join(', ').slice(0, 120) : 'Receipts the POS couldn’t read';
+  GmailApp.sendEmail(NOTIFY_TO, subject, added.map(function (e) { return e.date + '  ' + e.supplier + '  ' + money(e); }).join('\n'), { htmlBody: html, name: 'Café Jaguar POS' });
+}
+function esc_(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
