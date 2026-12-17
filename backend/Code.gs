@@ -361,7 +361,7 @@ function parseEInvoice_(xml) {
   var rate = parseFloat(tagText_(resumen, 'TipoCambio')) || 0;
   var lines = tagAll_(xml, 'Detalle').map(unxml_);
   var date = (tagText_(xml, 'FechaEmision') || '').slice(0, 10);
-  return { key: tagText_(xml, 'Clave') || (tagText_(xml, 'NumeroConsecutivo') + total), supplier: unxml_(tagText_(emisor, 'Nombre')) || 'Supplier',
+  return { key: tagText_(xml, 'Clave') || (tagText_(xml, 'NumeroConsecutivo') + total), supplier: unxml_(tagText_(emisor, 'NombreComercial') || tagText_(emisor, 'Nombre')) || 'Supplier',
     number: tagText_(xml, 'NumeroConsecutivo'), date: date, currency: cur === 'USD' ? 'USD' : 'CRC', amountOrig: Math.round(total * 100) / 100, rate: rate,
     lines: lines, source: 'Electronic invoice' };
 }
@@ -401,13 +401,14 @@ function toNumber_(s, cur) {
 }
 
 var EXP_RULES = [
-  ['utilities', /\b(ICE|kolbi|k\u00f6lbi|CNFL|AyA|acueducto|JASEC|electricidad|liberty|telecable|cabletica|claro|movistar|internet|agua)\b/i],
+  ['ingredients', /\b(super|supermercado|mini ?super|abastecedor|pulper|verduler|frutas)/i],
+  ['utilities', /\b(fibra|ICE|kolbi|k\u00f6lbi|CNFL|AyA|acueducto|JASEC|electricidad|liberty|telecable|cabletica|claro|movistar|internet|agua)\b/i],
   ['marketing', /\b(facebook|meta platforms|instagram|google ads|publicidad|imprenta)\b/i],
   ['equipment', /\b(ferreter|EPA|herramienta|reparaci|mantenimiento|repuesto)/i],
   ['supplies', /\b(desechable|vaso|empaque|bolsa|servilleta|limpieza|detergente|cloro|papel)/i],
   ['fees', /\b(comisi[o\u00f3]n|paypal|banco|BAC|BCR|Banco Nacional)\b/i],
   ['taxes', /\b(municipalidad|patente|hacienda|impuesto|permiso)\b/i],
-  ['ingredients', /\b(supermercado|walmart|maxi ?pal[i\u00ed]|auto ?mercado|m[a\u00e1]s ?x ?menos|pricesmart|carnicer|leche|caf[e\u00e9]|fruta|verdura|harina|az[u\u00fa]car|huevo|queso|pan|dos pinos|coopeleche)/i]
+  ['ingredients', /\b(supermercado|walmart|maxi ?pal[i\u00ed]|auto ?mercado|m[a\u00e1]s ?x ?menos|pricesmart|carnicer|leche|caf[e\u00e9]|fruta|verdura|harina|az[u\u00fa]car|huevo|queso|pan|dos pinos|coopeleche|helado|hielo)/i]
 ];
 function guessCat_(e) {
   var text = e.supplier + ' ' + (e.lines || []).join(' ');
