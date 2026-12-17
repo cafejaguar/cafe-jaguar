@@ -209,7 +209,7 @@ function resetData() {
 
 // ---------- daily sales report by email ----------
 // A daily trigger runs dailyReport in the evening. sendReportNow sends today's report straight away.
-var REPORT_TO = 'oriontiscornia@gmail.com';
+var REPORT_TO = 'cafejaguar.art@gmail.com';
 var TZ = 'America/Costa_Rica';
 
 function sendReportNow() { dailyReport(true); }
