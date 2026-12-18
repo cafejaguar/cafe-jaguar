@@ -87,7 +87,8 @@ main{flex:1;min-height:0;position:relative}
 .orderhead{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 4px;flex:none}
 .orderhead h3{margin:0;font-family:var(--hand);font-weight:400;font-size:26px}
 .linkbtn{color:var(--bean);font-weight:700;font-size:13px;padding:4px;text-decoration:underline;text-underline-offset:3px}
-.lines{flex:1;overflow-y:auto;padding:4px 8px}
+.cartscroll{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain;padding-bottom:6px}
+.lines{padding:4px 8px}
 .empty{color:var(--muted);text-align:center;padding:40px 20px;font-size:14px}
 .line{display:flex;gap:10px;padding:10px 8px;border-radius:10px;align-items:flex-start;width:100%;text-align:left;border-bottom:1px dashed var(--line)}
 .line:active{background:rgba(92,58,30,.14)}
@@ -219,6 +220,10 @@ pre.rcpt{background:#fbf4e6;border:1px solid var(--line);border-radius:10px;padd
 .beans{display:flex;gap:2px;margin:6px 0 2px;justify-content:space-between}
 .bean{display:flex;flex-direction:column;align-items:center;min-width:22px}
 .bean small{font-family:var(--mono);font-size:9.5px;font-weight:700;height:12px;color:var(--bean);white-space:nowrap}
+button.bean{background:none;border:0;padding:4px 0 0;margin:0;cursor:pointer;border-radius:8px;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button.bean:active{background:rgba(92,58,30,.15)}
+.lhead .acts{display:flex;gap:6px}
+.lhint{font-size:11.5px;color:var(--muted);margin-top:2px}
 .lmsg{font-size:13px;color:var(--ink2);margin-top:4px}
 .crow{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;padding:10px 6px;border-bottom:1px dashed var(--line)}
 .crow b{font-family:var(--hand);font-weight:400;font-size:20px;display:block}
@@ -330,8 +335,10 @@ html,body{position:fixed;inset:0;width:100%;overflow:hidden;overscroll-behavior:
             <button class="linkbtn closecart" id="closecart">Close ✕</button>
           </div>
         </div>
-        <div id="loyal"></div>
-        <div class="lines" id="lines"></div>
+        <div class="cartscroll" id="cartscroll">
+          <div class="lines" id="lines"></div>
+          <div id="loyal"></div>
+        </div>
         <div class="tabtools" id="tabtools"></div>
         <div class="totals" id="totals"></div>
         <div class="actions">
@@ -521,13 +528,13 @@ function calc(lines,method,discount){
 }
 
 // ---------- Discounts (loyalty + custom) ----------
-function discountsFor(lines,customerId,custom){
-  var loy=customerId?loyaltyFor(customerId,lines):null,la=loy?loy.amount:0;
+function discountsFor(lines,ids,custom){
+  var loy=ids&&ids.length?loyaltyForCards(ids,lines):null,la=loy?loy.amount:0;
   var base=lines.reduce(function(a,l){return a+(l.noService?0:lineTotal(l))},0)-la,ca=0;
   if(custom&&base>0)ca=custom.type==="pct"?Math.round(base*Math.min(100,custom.value)/100):Math.min(Math.round(custom.value),base);
   return {loy:loy,loyAmount:la,customAmount:ca,total:la+ca};
 }
-function syncTabFromCart(){if(S.cart.tabId){var t=S.tabs.find(function(x){return x.id===S.cart.tabId});if(t){t.custom=S.cart.custom;t.customerId=S.cart.customerId;lsSet("tabs",S.tabs)}}}
+function syncTabFromCart(){if(S.cart.tabId){var t=S.tabs.find(function(x){return x.id===S.cart.tabId});if(t){t.custom=S.cart.custom;t.cardIds=cardsOf(S.cart);delete t.customerId;lsSet("tabs",S.tabs)}}}
 async function identifyPin(pin){
   if(S.settings.pinHash&&await hashPin(pin,S.settings.pinSalt)===S.settings.pinHash)return "Owner";
   var staff=S.settings.staff||[];
@@ -564,10 +571,20 @@ function openDiscount(){
 function customLabel(c){return "Discount "+(c.type==="pct"?c.value+"%":crc(c.value))+(c.reason?" · "+c.reason:"")+(c.by?" ("+c.by+")":"")}
 
 // ---------- Loyalty ----------
-function custOrders(cid){var out=[];Object.keys(S.days).forEach(function(d){var m=S.days[d];Object.keys(m).forEach(function(id){var o=m[id];if(o.customerId===cid&&!o.voided)out.push(o)})});return out.sort(function(a,b){return a.ts-b.ts})}
+function cardsOf(x){ // card ids on a cart or tab (old ones kept a single customerId)
+  if(!x)return [];var a=x.cardIds?x.cardIds.slice():(x.customerId?[x.customerId]:[]);
+  return a.filter(function(id,i){return S.customers[id]&&!S.customers[id].deleted&&a.indexOf(id)===i});
+}
+function orderCards(o){ // loyalty cards stamped on a sale
+  if(o.cards)return o.cards;
+  return o.customerId?[{id:o.customerId,bean:o.bean||null,filled:o.cardFilled||0,reward:o.reward||null}]:[];
+}
+function orderRewards(o){return orderCards(o).map(function(c){return c.reward}).filter(Boolean)}
+function cardName(c){var cu=S.customers[c.id];return c.name||(cu?cu.name:"")}
+function custOrders(cid){var out=[];Object.keys(S.days).forEach(function(d){var m=S.days[d];Object.keys(m).forEach(function(id){var o=m[id];if(!o.voided&&orderCards(o).some(function(c){return c.id===cid}))out.push(o)})});return out.sort(function(a,b){return a.ts-b.ts})}
 function custBeans(cid){ // total beans ever: starting beans + one per visit day
   var c=S.customers[cid];if(!c)return 0;var days={};custOrders(cid).forEach(function(o){days[o.day]=1});
-  return (c.startBeans||0)+Object.keys(days).length;
+  return Math.max(0,(c.startBeans||0)+Object.keys(days).length);
 }
 function rewardPct(pos){var L=S.settings.loyalty;return pos===3?L.r3:pos===7?L.r7:pos===10?L.r10:0}
 function rewardName(pos){var p=rewardPct(pos);return p>=100?"Free":p+"% off"}
@@ -576,27 +593,38 @@ function loyaltyFor(cid,lines,atDay){
   atDay=atDay||dayKey(new Date());
   var orders=custOrders(cid),days={},today=false;
   orders.forEach(function(o){if(o.day===atDay)today=true;else days[o.day]=1});
-  var before=(c.startBeans||0)+Object.keys(days).length+(today?1:0);
+  var before=Math.max(0,(c.startBeans||0)+Object.keys(days).length+(today?1:0));
   var r={customer:c,earns:!today,before:before,filledBefore:before%10,pos:null,pct:0,amount:0,target:null};
   if(!r.earns)return r;
   r.pos=before%10+1;r.pct=rewardPct(r.pos);
-  if(r.pct>0&&lines&&lines.length){
+  return r;
+}
+function loyaltyForCards(ids,lines){ // every card on the order; each reward goes on its own drink
+  var list=ids.map(function(id){return loyaltyFor(id)}).filter(Boolean);
+  var withR=list.filter(function(r){return r.pct>0});
+  if(withR.length&&lines&&lines.length){
     var elig=lines.filter(function(l){return !l.noService});
-    var drinks=elig.filter(function(l){return DRINK_CATS.indexOf(l.cat)>=0});
     if(S.settings.loyalty.scope==="order"){
-      var base=elig.reduce(function(a,l){return a+lineTotal(l)},0);r.amount=Math.round(base*r.pct/100);r.target="whole order";
+      var base=elig.reduce(function(a,l){return a+lineTotal(l)},0),share=base/list.length;
+      withR.forEach(function(r){r.amount=Math.round(share*r.pct/100);r.target=list.length>1?"their share":"whole order"});
     }else{
-      var pool=drinks.length?drinks:elig;var best=null;pool.forEach(function(l){if(!best||lineUnit(l)>lineUnit(best))best=l});
-      if(best){r.amount=Math.round(lineUnit(best)*r.pct/100);r.target=best.name}
+      function units(ls){var u=[];ls.forEach(function(l){for(var i=0;i<l.qty;i++)u.push({name:l.name,unit:lineUnit(l)})});return u.sort(function(a,b){return b.unit-a.unit})}
+      var pool=units(elig.filter(function(l){return DRINK_CATS.indexOf(l.cat)>=0})).concat(units(elig.filter(function(l){return DRINK_CATS.indexOf(l.cat)<0})));
+      withR.slice().sort(function(a,b){return b.pct-a.pct}).forEach(function(r,i){var u=pool[i];if(u){r.amount=Math.round(u.unit*r.pct/100);r.target=u.name}});
     }
   }
-  return r;
+  return {list:list,amount:list.reduce(function(a,r){return a+r.amount},0)};
+}
+function loyRows(lm){return lm?lm.list.filter(function(r){return r.amount}).map(function(r){return '<div class="trow"><span>Loyalty '+esc(rewardName(r.pos))+' · '+esc(r.target)+(lm.list.length>1?' ('+esc(r.customer.name)+')':'')+'</span><span>−'+crc(r.amount)+'</span></div>'}).join(""):""}
+function setCardFilled(cid,nf){ // tap a bean: move the card to nf beans by adjusting its extra beans
+  var c=S.customers[cid],loy=loyaltyFor(cid);if(!c||!loy)return;
+  c.startBeans=(c.startBeans||0)+(nf-loy.filledBefore);saveCustomer(c);
 }
 function beanSVG(state){ // state: 0 empty, 1 filled, 2 this visit
   var fill=state===1?"#5c3a1e":state===2?"#39220a":"none",stroke=state===0?"#8a6a4a":"#39220a";
   return '<svg viewBox="0 0 20 26" width="18" height="24" aria-hidden="true"><ellipse cx="10" cy="13" rx="8" ry="11" fill="'+fill+'" stroke="'+stroke+'" stroke-width="1.6"'+(state===0?' stroke-dasharray="2.5 2"':'')+'/><path d="M10 3c-4 5 4 10 0 20" fill="none" stroke="'+(state?"#e6d1ae":"#8a6a4a")+'" stroke-width="1.4" stroke-linecap="round"/>'+(state===2?'<circle cx="10" cy="13" r="12.5" fill="none" stroke="#39220a" stroke-width="1" stroke-dasharray="2 2"/>':'')+'</svg>';
 }
-function beanRow(filled,current){var h='<div class="beans">';for(var i=1;i<=10;i++){var st=i<=filled?1:(i===current?2:0);h+='<span class="bean">'+beanSVG(st)+'<small>'+(i===3||i===7||i===10?esc(rewardName(i)):"")+'</small></span>'}return h+'</div>'}
+function beanRow(filled,current,tap){var h='<div class="beans">';for(var i=1;i<=10;i++){var st=i<=filled?1:(i===current?2:0),lab=(i===3||i===7||i===10?esc(rewardName(i)):"");h+=tap?'<button type="button" class="bean" data-bean="'+i+'" aria-label="Bean '+i+(st===1?', stamped. Tap to remove':', empty. Tap to add')+'">'+beanSVG(st)+'<small>'+lab+'</small></button>':'<span class="bean">'+beanSVG(st)+'<small>'+lab+'</small></span>'}return h+'</div>'}
 function saveCustomer(c){c.updatedAt=Date.now();S.customers[c.id]=c;S.custPending[c.id]=true;persist();scheduleSync()}
 function findCustomers(q){
   q=(q||"").trim().toLowerCase();var digits=q.replace(/\D/g,"");
@@ -608,8 +636,8 @@ function findCustomers(q){
 function openCustomerPicker(){
   var q="";
   function render(){
-    var list=findCustomers(q).slice(0,8);
-    modal('<h2>Loyalty card</h2><div class="sub">Find the customer by name, phone or email, or add a new card.</div>'+
+    var on=cardsOf(S.cart),list=findCustomers(q).filter(function(c){return on.indexOf(c.id)<0}).slice(0,8);
+    modal('<h2>'+(on.length?"Add another card":"Loyalty card")+'</h2><div class="sub">'+(on.length?"One card per person. Each card gets its own bean and its own reward.":"Find the customer by name, phone or email, or add a new card.")+'</div>'+
       '<div class="field"><input id="cq" value="'+esc(q)+'" placeholder="Search name, phone or email" autocomplete="off"></div>'+
       '<div id="clist">'+(list.length?list.map(function(c){var b=custBeans(c.id)%10;return '<button class="crow" data-c="'+c.id+'"><span><b>'+esc(c.name)+'</b><small>'+esc([c.phone,c.email].filter(Boolean).join(" · ")||"no contact")+'</small></span><span class="cb">'+b+'/10</span></button>'}).join(""):(q?'<div class="empty" style="padding:16px">No card found for “'+esc(q)+'”.</div>':'<div class="empty" style="padding:16px">No loyalty customers yet.</div>'))+'</div>'+
       '<div class="mrow"><button class="btn ghost" data-close>Cancel</button><button class="btn pri" id="cnew">+ New card</button></div>');
@@ -621,8 +649,9 @@ function openCustomerPicker(){
   render();
 }
 function attachCustomer(cid){
-  S.cart.customerId=cid;var c=S.customers[cid];
-  if(S.cart.tabId){var t=S.tabs.find(function(x){return x.id===S.cart.tabId});if(t){t.customerId=cid;lsSet("tabs",S.tabs)}}
+  var ids=cardsOf(S.cart),c=S.customers[cid];
+  if(ids.indexOf(cid)<0)ids.push(cid);
+  S.cart.cardIds=ids;delete S.cart.customerId;syncTabFromCart();
   if(!S.cart.label)S.cart.label=c.name;
   closeModal();renderCart();toast("Card for "+c.name+" added");
 }
@@ -634,19 +663,24 @@ function openCustomerForm(cid,prefill,done){
     '<div class="field"><label>Name</label><input id="fn" value="'+esc(c.name)+'" placeholder="e.g. Maya"></div>'+
     '<div class="field"><label>Phone / WhatsApp</label><input id="fp" type="tel" inputmode="tel" value="'+esc(c.phone)+'" placeholder="+506 …"></div>'+
     '<div class="field"><label>Email</label><input id="fe" type="email" inputmode="email" value="'+esc(c.email)+'" placeholder="name@example.com"></div>'+
-    (cid?'<div class="field"><label>Extra beans (paper card or corrections)</label><input id="fb" type="number" inputmode="numeric" min="0" value="'+(c.startBeans||0)+'"></div>':'<p style="font-size:13px;color:var(--ink2);margin:0 0 10px">Their first bean is stamped when you charge this order.</p>')+
+    (cid?'<div class="field"><label>Beans on the card <span style="text-transform:none;letter-spacing:0;font-family:Manrope,sans-serif;font-weight:500;color:var(--muted)">(tap to add or remove)</span></label><div id="fbeans"></div></div>':'<p style="font-size:13px;color:var(--ink2);margin:0 0 10px">Their first bean is stamped when you charge this order.</p>')+
     '<label class="check"><input type="checkbox" id="fo"'+(c.optIn?" checked":"")+'> They’d like news and events from Café Jaguar</label>'+
     '<div class="mrow">'+(cid?'<button class="btn danger" id="fdel">Delete</button>':"")+'<button class="btn ghost" data-close>Cancel</button><button class="btn pri" id="fok">Save</button></div>');
-  setTimeout(function(){var el=$(c.name?"fp":"fn");if(el)el.focus()},50);
+  if(cid){
+    var drawBeans=function(){var tot=Math.max(0,visits+(c.startBeans||0)),f=tot%10;$("fbeans").innerHTML=beanRow(f,0,true)+'<div class="lhint">'+f+' of 10'+(tot>=10?' · '+Math.floor(tot/10)+' full card'+(tot>=20?'s':'')+' done':'')+'</div>'};
+    drawBeans();
+    $("fbeans").onclick=function(e){var b=e.target.closest("[data-bean]");if(!b)return;var i=+b.dataset.bean,f=Math.max(0,visits+(c.startBeans||0))%10,nf=i<=f?i-1:i;c.startBeans=(c.startBeans||0)+(nf-f);drawBeans()};
+  }
+  if(!cid)setTimeout(function(){var el=$(c.name?"fp":"fn");if(el)el.focus()},50);
   $("fok").onclick=function(){
-    c.name=$("fn").value.trim();c.phone=$("fp").value.trim();c.email=$("fe").value.trim();c.startBeans=$("fb")?Math.max(0,Math.round(+$("fb").value||0)):0;c.optIn=$("fo").checked;
+    c.name=$("fn").value.trim();c.phone=$("fp").value.trim();c.email=$("fe").value.trim();c.optIn=$("fo").checked;
     if(!c.name){toast("Add a name");return}
     if(c.email&&!EMAIL_RE.test(c.email)){toast("That email doesn’t look right");return}
     var dup=findCustomers("").find(function(x){return x.id!==c.id&&((c.phone&&x.phone&&x.phone.replace(/\D/g,"")===c.phone.replace(/\D/g,""))||(c.email&&x.email&&x.email.toLowerCase()===c.email.toLowerCase()))});
     if(dup){toast(dup.name+" already has a card with that phone or email");return}
-    saveCustomer(c);closeModal();if(done)done(c);else{toast("Card saved");if(VIEW==="customers")renderCustomers()}
+    saveCustomer(c);closeModal();if(done)done(c);else{toast("Card saved");if(VIEW==="customers")renderCustomers()}renderCart();
   };
-  if(cid)$("fdel").onclick=function(){confirmBox("Delete "+c.name+"’s card?","Their past orders stay in your sales. The beans are gone.","Delete",function(){c.deleted=true;saveCustomer(c);if(S.cart.customerId===c.id){S.cart.customerId=null;renderCart()}if(VIEW==="customers")renderCustomers();toast("Card deleted")})};
+  if(cid)$("fdel").onclick=function(){confirmBox("Delete "+c.name+"’s card?","Their past orders stay in your sales. The beans are gone.","Delete",function(){c.deleted=true;saveCustomer(c);if(cardsOf(S.cart).indexOf(c.id)<0){renderCart();syncTabFromCart()}if(VIEW==="customers")renderCustomers();toast("Card deleted")})};
 }
 
 // ---------- Navigation ----------
@@ -746,12 +780,11 @@ function renderCart(){
     var m=l.mods.map(function(x){return x.name}).concat(l.note?['“'+l.note+'”']:[]).concat(l.noService?["no service"]:[]);
     return '<button class="line" data-k="'+l.key+'"><span class="q">'+l.qty+'</span><span class="d"><div class="n">'+esc(l.name)+'</div>'+(m.length?'<div class="m">'+esc(m.join(" · "))+'</div>':"")+'</span><span class="amt">'+lineAmt(l)+'</span></button>';
   }).join(""):'<div class="empty">Tap items on the menu to start an order.<br>Tap a line here to change quantity, add extras or a note.</div>';
-  var loy=S.cart.customerId?loyaltyFor(S.cart.customerId,L):null;
-  if(S.cart.customerId&&!loy)S.cart.customerId=null;
+  var ids=cardsOf(S.cart);S.cart.cardIds=ids;delete S.cart.customerId;
+  var dsc=discountsFor(L,ids,S.cart.custom),loy=dsc.loy;
   renderLoyal(loy);
-  var dsc=discountsFor(L,S.cart.customerId,S.cart.custom);
   var t=calc(L,null,dsc.total);
-  $("totals").innerHTML=(printsUSD(L)?(t.subtotal-printsCRC(L)>0?'<div class="trow"><span>Food &amp; drinks</span><span>'+crc(t.subtotal-printsCRC(L))+'</span></div>':'')+'<div class="trow"><span>Art prints</span><span>'+usdShort(printsUSD(L))+'</span></div>':'<div class="trow"><span>Subtotal</span><span>'+crc(t.subtotal)+'</span></div>')+(S.cart.custom&&L.length?'<div class="trow"><span>'+esc(customLabel(S.cart.custom))+' <button class="linkbtn" id="rmdisc" style="font-size:12px">remove</button></span><span>−'+crc(dsc.customAmount)+'</span></div>':'')+(dsc.loyAmount?'<div class="trow"><span>Loyalty '+esc(rewardName(loy.pos))+' · '+esc(loy.target)+'</span><span>−'+crc(dsc.loyAmount)+'</span></div>':'')+(t.service||!printsUSD(L)?'<div class="trow"><span>Service '+S.settings.servicePct+'%</span><span>'+crc(t.service)+'</span></div>':'')+'<div class="trow big"><span>Total</span><span>'+totalText(L,t.total,null,"CRC")+'</span></div>'+(printsUSD(L)?'':'<div class="trow"><span></span><span class="usd">≈ '+usd(t.usd)+' at ₡'+S.settings.rate+'</span></div>');
+  $("totals").innerHTML=(printsUSD(L)?(t.subtotal-printsCRC(L)>0?'<div class="trow"><span>Food &amp; drinks</span><span>'+crc(t.subtotal-printsCRC(L))+'</span></div>':'')+'<div class="trow"><span>Art prints</span><span>'+usdShort(printsUSD(L))+'</span></div>':'<div class="trow"><span>Subtotal</span><span>'+crc(t.subtotal)+'</span></div>')+(S.cart.custom&&L.length?'<div class="trow"><span>'+esc(customLabel(S.cart.custom))+' <button class="linkbtn" id="rmdisc" style="font-size:12px">remove</button></span><span>−'+crc(dsc.customAmount)+'</span></div>':'')+loyRows(loy)+(t.service||!printsUSD(L)?'<div class="trow"><span>Service '+S.settings.servicePct+'%</span><span>'+crc(t.service)+'</span></div>':'')+'<div class="trow big"><span>Total</span><span>'+totalText(L,t.total,null,"CRC")+'</span></div>'+(printsUSD(L)?'':'<div class="trow"><span></span><span class="usd">≈ '+usd(t.usd)+' at ₡'+S.settings.rate+'</span></div>');
   $("paybtn").disabled=!L.length;
   var nq=L.reduce(function(a,l){return a+l.qty},0),others=S.tabs.filter(function(x){return x.id!==S.cart.tabId});
   $("tabtools").innerHTML=(nq>=2?'<button class="linkbtn" id="splitbtn">Split check</button>':'')+(L.length&&others.length?'<button class="linkbtn" id="mergebtn">Merge a tab</button>':'');
@@ -764,22 +797,32 @@ function renderCart(){
   renderTabsBar();
 }
 $("lines").addEventListener("click",function(e){var b=e.target.closest(".line");if(b)openLine(b.dataset.k)});
-function renderLoyal(loy){
-  var el=$("loyal");
-  if(!loy){el.innerHTML='<button class="addcard" id="addcard">'+beanSVG(0)+'<span>Add loyalty card</span></button>';$("addcard").onclick=openCustomerPicker;return}
-  var c=loy.customer,msg;
-  if(!loy.earns)msg="Already got today’s bean. Next visit is bean "+(loy.before%10+1)+".";
-  else if(loy.pct&&loy.amount)msg="Bean "+loy.pos+" today: <b>"+esc(rewardName(loy.pos))+" "+esc(loy.target)+"</b>";
-  else if(loy.pct)msg="Bean "+loy.pos+" today: <b>"+esc(rewardName(loy.pos))+"</b>. Add a drink to use it.";
-  else{var nxt=[3,7,10].find(function(x){return x>loy.pos});msg="Bean "+loy.pos+" today. "+(nxt?(nxt-loy.pos)+" more to "+esc(rewardName(nxt))+".":"")}
-  el.innerHTML='<div class="lcard"><div class="lhead"><span class="lname">'+esc(c.name)+'</span><button class="linkbtn" id="rmcard">Remove</button></div>'+beanRow(loy.filledBefore,loy.earns?loy.pos:0)+'<div class="lmsg">'+msg+'</div></div>';
-  $("rmcard").onclick=function(){S.cart.customerId=null;if(S.cart.tabId){var t=S.tabs.find(function(x){return x.id===S.cart.tabId});if(t){t.customerId=null;lsSet("tabs",S.tabs)}}renderCart()};
+function cardMsg(loy){
+  if(!loy.earns)return "Already got today’s bean. Next visit is bean "+(loy.before%10+1)+".";
+  if(loy.pct&&loy.amount)return "Bean "+loy.pos+" today: <b>"+esc(rewardName(loy.pos))+" "+esc(loy.target)+"</b>";
+  if(loy.pct)return "Bean "+loy.pos+" today: <b>"+esc(rewardName(loy.pos))+"</b>. Add a drink to use it.";
+  var nxt=[3,7,10].find(function(x){return x>loy.pos});return "Bean "+loy.pos+" today. "+(nxt?(nxt-loy.pos)+" more to "+esc(rewardName(nxt))+".":"");
+}
+function renderLoyal(lm){
+  var el=$("loyal"),list=lm?lm.list:[];
+  var add='<button class="addcard" data-add>'+beanSVG(0)+'<span>'+(list.length?"Add another card":"Add loyalty card")+'</span></button>';
+  el.innerHTML=list.map(function(loy){var c=loy.customer;
+    return '<div class="lcard" data-c="'+c.id+'"><div class="lhead"><span class="lname">'+esc(c.name)+'</span><span class="acts"><button class="linkbtn" data-edit>Edit</button><button class="linkbtn" data-rm>Remove</button></span></div>'+beanRow(loy.filledBefore,loy.earns?loy.pos:0,true)+'<div class="lmsg">'+cardMsg(loy)+'</div></div>'}).join("")+add+(list.length?'<div class="lhint" style="margin:0 16px 4px">Tap a bean to add or remove it.</div>':'');
+  el.onclick=function(e){
+    if(e.target.closest("[data-add]")){openCustomerPicker();return}
+    var card=e.target.closest(".lcard");if(!card)return;var cid=card.dataset.c;
+    var bn=e.target.closest("[data-bean]");
+    if(bn){var loy=loyaltyFor(cid);if(!loy)return;var i=+bn.dataset.bean,f=loy.filledBefore,nf=i<=f?i-1:i;setCardFilled(cid,nf);renderCart();
+      toast(nf>f?(nf-f>1?(nf-f)+" beans added":"Bean added")+" for "+loy.customer.name+(nf===10?" · card complete":""):(f-nf>1?(f-nf)+" beans removed":"Bean removed")+" for "+loy.customer.name);return}
+    if(e.target.closest("[data-edit]")){openCustomerForm(cid);return}
+    if(e.target.closest("[data-rm]")){S.cart.cardIds=cardsOf(S.cart).filter(function(x){return x!==cid});syncTabFromCart();renderCart()}
+  };
 }
 $("clearbtn").addEventListener("click",function(){
   if(!S.cart.lines.length&&!S.cart.tabId)return;
   confirmBox("Clear this order?",S.cart.tabId?"This also deletes the saved tab “"+S.cart.label+"”.":"All items will be removed.","Clear",function(){
     if(S.cart.tabId){S.tabs=S.tabs.filter(function(t){return t.id!==S.cart.tabId});lsSet("tabs",S.tabs)}
-    S.cart={lines:[],label:"",tabId:null,customerId:null,custom:null};renderCart();
+    S.cart={lines:[],label:"",tabId:null,cardIds:[],custom:null};renderCart();
   });
 });
 $("discbtn").addEventListener("click",openDiscount);
@@ -791,7 +834,7 @@ $("closecart").addEventListener("click",function(){$("cart").classList.remove("o
 function renderTabsBar(){
   var h='<span class="lbl">Open tabs</span>';
   if(!S.tabs.length)h+='<span style="color:var(--muted);font-size:13px">None. “Save tab” keeps an order open.</span>';
-  h+=S.tabs.map(function(t){var tot=calc(t.lines,null,discountsFor(t.lines,t.customerId,t.custom).total).total;return '<button class="chip'+(t.id===S.cart.tabId?" on":"")+'" data-t="'+t.id+'">'+esc(t.label)+' · '+totalText(t.lines,tot,null,"CRC")+'</button>'}).join("");
+  h+=S.tabs.map(function(t){var tot=calc(t.lines,null,discountsFor(t.lines,cardsOf(t),t.custom).total).total;return '<button class="chip'+(t.id===S.cart.tabId?" on":"")+'" data-t="'+t.id+'">'+esc(t.label)+' · '+totalText(t.lines,tot,null,"CRC")+'</button>'}).join("");
   $("tabsbar").innerHTML=h;
 }
 $("tabsbar").addEventListener("click",function(e){
@@ -799,17 +842,17 @@ $("tabsbar").addEventListener("click",function(e){
   var t=S.tabs.find(function(x){return x.id===b.dataset.t});if(!t)return;
   if(S.cart.tabId===t.id)return;
   stashCurrent();
-  S.cart={lines:JSON.parse(JSON.stringify(t.lines)),label:t.label,tabId:t.id,customerId:t.customerId||null,custom:t.custom||null};
+  S.cart={lines:JSON.parse(JSON.stringify(t.lines)),label:t.label,tabId:t.id,cardIds:cardsOf(t),custom:t.custom||null};
   renderCart();
 });
 function stashCurrent(){
-  if(S.cart.tabId){var t=S.tabs.find(function(x){return x.id===S.cart.tabId});if(t){t.lines=JSON.parse(JSON.stringify(S.cart.lines));t.customerId=S.cart.customerId;t.custom=S.cart.custom;lsSet("tabs",S.tabs)}}
-  else if(S.cart.lines.length){S.tabs.push({id:uid(),label:S.cart.label||("Order "+(S.tabs.length+1)),lines:S.cart.lines,customerId:S.cart.customerId,custom:S.cart.custom,opened:Date.now()});lsSet("tabs",S.tabs);toast("Current order saved as a tab")}
+  if(S.cart.tabId){var t=S.tabs.find(function(x){return x.id===S.cart.tabId});if(t){t.lines=JSON.parse(JSON.stringify(S.cart.lines));t.cardIds=cardsOf(S.cart);delete t.customerId;t.custom=S.cart.custom;lsSet("tabs",S.tabs)}}
+  else if(S.cart.lines.length){S.tabs.push({id:uid(),label:S.cart.label||("Order "+(S.tabs.length+1)),lines:S.cart.lines,cardIds:cardsOf(S.cart),custom:S.cart.custom,opened:Date.now()});lsSet("tabs",S.tabs);toast("Current order saved as a tab")}
 }
 function cloneLine(l,qty){var x=JSON.parse(JSON.stringify(l));x.key=uid();x.qty=qty;return x}
 function sameLine(a,b){return a.itemId===b.itemId&&a.itemId!=="custom"&&!a.mods.length&&!b.mods.length&&!a.note&&!b.note&&a.price===b.price&&a.usd===b.usd}
 function addLinesInto(target,lines){lines.forEach(function(l){var hit=target.find(function(t){return sameLine(t,l)});if(hit)hit.qty+=l.qty;else target.push(cloneLine(l,l.qty))})}
-function saveCartToTab(){if(!S.cart.tabId)return;var t=S.tabs.find(function(x){return x.id===S.cart.tabId});if(t){t.lines=JSON.parse(JSON.stringify(S.cart.lines));t.customerId=S.cart.customerId;t.custom=S.cart.custom;t.label=S.cart.label||t.label}lsSet("tabs",S.tabs)}
+function saveCartToTab(){if(!S.cart.tabId)return;var t=S.tabs.find(function(x){return x.id===S.cart.tabId});if(t){t.lines=JSON.parse(JSON.stringify(S.cart.lines));t.cardIds=cardsOf(S.cart);delete t.customerId;t.custom=S.cart.custom;t.label=S.cart.label||t.label}lsSet("tabs",S.tabs)}
 function openSplit(){
   var L=S.cart.lines;if(!L.length)return;
   var pick={},splitName="";L.forEach(function(l){pick[l.key]=0});
@@ -833,12 +876,12 @@ function openSplit(){
     var base=S.cart.label||("Order "+(S.tabs.length+1)),name=splitName.trim();
     S.cart.lines=R;
     if(S.cart.tabId)saveCartToTab();
-    else{S.cart.label=base;S.tabs.push({id:uid(),label:base,lines:JSON.parse(JSON.stringify(R)),customerId:S.cart.customerId,custom:S.cart.custom,opened:Date.now()});S.cart.tabId=S.tabs[S.tabs.length-1].id;lsSet("tabs",S.tabs)}
+    else{S.cart.label=base;S.tabs.push({id:uid(),label:base,lines:JSON.parse(JSON.stringify(R)),cardIds:cardsOf(S.cart),custom:S.cart.custom,opened:Date.now()});S.cart.tabId=S.tabs[S.tabs.length-1].id;lsSet("tabs",S.tabs)}
     if(payNow){
-      S.cart={lines:P,label:name||(base+" · split"),tabId:null,customerId:null,custom:null};
+      S.cart={lines:P,label:name||(base+" · split"),tabId:null,cardIds:[],custom:null};
       closeModal();renderCart();openCheckout();
     }else{
-      S.tabs.push({id:uid(),label:name||(base+" · split"),lines:P,customerId:null,custom:null,opened:Date.now()});lsSet("tabs",S.tabs);
+      S.tabs.push({id:uid(),label:name||(base+" · split"),lines:P,cardIds:[],custom:null,opened:Date.now()});lsSet("tabs",S.tabs);
       closeModal();renderCart();toast("Moved to the tab “"+(name||(base+" · split"))+"”");
     }
   }
@@ -847,12 +890,12 @@ function openSplit(){
 function openMerge(){
   var others=S.tabs.filter(function(x){return x.id!==S.cart.tabId});if(!others.length)return;
   modal('<h2>Merge a tab</h2><div class="sub">Its items move onto '+esc(S.cart.label||"this order")+' and that tab closes.</div>'+
-    others.map(function(t){var tot=calc(t.lines,null,discountsFor(t.lines,t.customerId,t.custom).total).total;return '<button class="tabpick" data-t="'+t.id+'">'+esc(t.label)+'<span>'+totalText(t.lines,tot,null,"CRC")+'</span></button>'}).join("")+
+    others.map(function(t){var tot=calc(t.lines,null,discountsFor(t.lines,cardsOf(t),t.custom).total).total;return '<button class="tabpick" data-t="'+t.id+'">'+esc(t.label)+'<span>'+totalText(t.lines,tot,null,"CRC")+'</span></button>'}).join("")+
     '<div class="mrow"><button class="btn ghost" data-close>Cancel</button></div>');
   $("modal").querySelectorAll(".tabpick").forEach(function(b){b.onclick=function(){
     var t=S.tabs.find(function(x){return x.id===b.dataset.t});if(!t)return;
     addLinesInto(S.cart.lines,t.lines);
-    if(!S.cart.customerId&&t.customerId)S.cart.customerId=t.customerId;
+    S.cart.cardIds=cardsOf(S.cart).concat(cardsOf(t).filter(function(id){return cardsOf(S.cart).indexOf(id)<0}));delete S.cart.customerId;
     if(!S.cart.custom&&t.custom)S.cart.custom=t.custom;
     S.tabs=S.tabs.filter(function(x){return x.id!==t.id});lsSet("tabs",S.tabs);
     saveCartToTab();closeModal();renderCart();toast("“"+t.label+"” merged in");
@@ -864,9 +907,9 @@ $("tabbtn").addEventListener("click",function(){
   var inp=$("tabname");setTimeout(function(){inp.focus()},50);
   $("tabok").onclick=function(){
     var name=inp.value.trim()||("Tab "+(S.tabs.length+1));
-    if(S.cart.tabId){var t=S.tabs.find(function(x){return x.id===S.cart.tabId});t.label=name;t.lines=JSON.parse(JSON.stringify(S.cart.lines));t.customerId=S.cart.customerId;t.custom=S.cart.custom}
-    else S.tabs.push({id:uid(),label:name,lines:JSON.parse(JSON.stringify(S.cart.lines)),customerId:S.cart.customerId,custom:S.cart.custom,opened:Date.now()});
-    lsSet("tabs",S.tabs);S.cart={lines:[],label:"",tabId:null,customerId:null,custom:null};closeModal();renderCart();$("cart").classList.remove("open");toast("Tab “"+name+"” saved");
+    if(S.cart.tabId){var t=S.tabs.find(function(x){return x.id===S.cart.tabId});t.label=name;t.lines=JSON.parse(JSON.stringify(S.cart.lines));t.cardIds=cardsOf(S.cart);delete t.customerId;t.custom=S.cart.custom}
+    else S.tabs.push({id:uid(),label:name,lines:JSON.parse(JSON.stringify(S.cart.lines)),cardIds:cardsOf(S.cart),custom:S.cart.custom,opened:Date.now()});
+    lsSet("tabs",S.tabs);S.cart={lines:[],label:"",tabId:null,cardIds:[],custom:null};closeModal();renderCart();$("cart").classList.remove("open");toast("Tab “"+name+"” saved");
   };
 });
 
@@ -876,7 +919,7 @@ function resetViewport(){try{if(document.activeElement&&document.activeElement.b
   // iPhone keeps the page shifted after the keyboard closes, which makes taps miss the menu. Put it back.
   setTimeout(function(){window.scrollTo(0,0);document.documentElement.scrollTop=0;document.body.scrollTop=0},60)}
 function closeModal(){$("scrim").classList.remove("on");resetViewport();unstickScroll()}
-function unstickScroll(){["grid","cats","lines"].forEach(function(id){var el=$(id);if(!el)return;var y=el.scrollTop;el.style.overflowY="hidden";el.style.overflowX="hidden";requestAnimationFrame(function(){el.style.overflowY="";el.style.overflowX="";el.scrollTop=y})})}
+function unstickScroll(){["grid","cats","cartscroll"].forEach(function(id){var el=$(id);if(!el)return;var y=el.scrollTop;el.style.overflowY="hidden";el.style.overflowX="hidden";requestAnimationFrame(function(){el.style.overflowY="";el.style.overflowX="";el.scrollTop=y})})}
 document.addEventListener("focusout",function(){setTimeout(function(){var a=document.activeElement;if(!a||!/INPUT|TEXTAREA|SELECT/.test(a.tagName)){window.scrollTo(0,0);document.documentElement.scrollTop=0;document.body.scrollTop=0}},80)});
 if(window.visualViewport)window.visualViewport.addEventListener("resize",function(){var a=document.activeElement;if(!a||!/INPUT|TEXTAREA|SELECT/.test(a.tagName))window.scrollTo(0,0)});
 $("scrim").addEventListener("click",function(e){if(e.target===this||e.target.closest("[data-close]"))closeModal()});
@@ -936,7 +979,7 @@ function parseAmount(str,isUsd){
 function openCheckout(){
   if(!S.cart.lines.length)return;
   var pre={email:"",optIn:false};
-  if(S.cart.customerId){var cu=S.customers[S.cart.customerId];if(cu&&cu.email){pre.email=cu.email;pre.optIn=!!cu.optIn}}
+  var cuE=cardsOf(S.cart).map(function(id){return S.customers[id]}).find(function(cu){return cu&&cu.email});if(cuE){pre.email=cuE.email;pre.optIn=!!cuE.optIn}
   modal('<h2>Email the receipt?</h2><div class="sub">Ask the customer for their email and we’ll send the receipt as soon as they pay.</div>'+
     '<div class="field"><label>Customer email</label><input id="preemail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" value="'+esc(pre.email)+'" placeholder="name@example.com"><div id="preemailbad" class="note err" style="display:none;margin-top:6px">That email doesn’t look right. Fix it, or skip.</div></div>'+
     '<label class="check"><input type="checkbox" id="preoptin"'+(pre.optIn?" checked":"")+'> They’d like news and events from Café Jaguar</label>'+
@@ -957,11 +1000,11 @@ function openCheckout(){
 function openCharge(pre){
   if(!S.cart.lines.length)return;
   var st={cur:"CRC",kind:"cash",source:null,email:(pre&&pre.email)||"",optIn:!!(pre&&pre.optIn)};
-  var loy=S.cart.customerId?loyaltyFor(S.cart.customerId,S.cart.lines):null;
+  var ids=cardsOf(S.cart);
   if(S.cart.custom&&/rescue/i.test(S.cart.custom.reason||""))st.source="rescue";
-  else if(S.cart.customerId&&custOrders(S.cart.customerId).length)st.source="regular";
+  else if(ids.some(function(id){return custOrders(id).length}))st.source="regular";
   function method(){return st.kind==="cash"?(st.cur==="USD"?"cash_usd":"cash_crc"):st.kind}
-  var dsc=discountsFor(S.cart.lines,S.cart.customerId,S.cart.custom);
+  var dsc=discountsFor(S.cart.lines,ids,S.cart.custom);
   function totals(){return calc(S.cart.lines,method(),dsc.total)}
   function dueCRC(t){var sp=splitOf(S.cart.lines,t.total,method());return sp?Math.max(0,sp.food):t.total}
   function render(){
@@ -972,7 +1015,7 @@ function openCharge(pre){
     modal('<h2>Charge</h2><div class="sub">'+esc(S.cart.label||"Walk-in order")+'</div>'+
       (printsUSD(S.cart.lines)?(t.subtotal-printsCRC(S.cart.lines)>0?'<div class="trow"><span>Food &amp; drinks</span><span>'+crc(t.subtotal-printsCRC(S.cart.lines))+'</span></div>':'')+'<div class="trow"><span>Art prints</span><span>'+usdShort(printsUSD(S.cart.lines))+'</span></div>':'<div class="trow"><span>Subtotal</span><span>'+crc(t.subtotal)+'</span></div>')+
       (dsc.customAmount?'<div class="trow"><span>'+esc(customLabel(S.cart.custom))+'</span><span>−'+crc(dsc.customAmount)+'</span></div>':"")+
-      (dsc.loyAmount?'<div class="trow"><span>Loyalty '+esc(rewardName(loy.pos))+' · '+esc(loy.target)+'</span><span>−'+crc(dsc.loyAmount)+'</span></div>':"")+
+      loyRows(dsc.loy)+
       (t.service||!printsUSD(S.cart.lines)?'<div class="trow"><span>Service '+S.settings.servicePct+'%</span><span>'+crc(t.service)+'</span></div>':'')+
       (t.fee?'<div class="trow"><span>PayPal '+S.settings.paypalPct+'%</span><span>'+crc(t.fee)+'</span></div>':"")+
       '<div class="usdbig"><span>Total'+(printsUSD(S.cart.lines)&&!isUsd?"":" in "+(isUsd?"dollars":"colones"))+'</span><b>'+totalText(S.cart.lines,t.total,method(),st.cur)+'</b><small>'+(printsUSD(S.cart.lines)?'Art prints are always charged in dollars':(isUsd?crc(t.total):usd(t.usd))+' · ₡'+S.settings.rate+' per dollar')+'</small></div>'+
@@ -1021,8 +1064,7 @@ function openCharge(pre){
 }
 function completeOrder(method,received,currency,source,mail){
   var now=new Date(),rate=S.settings.rate;
-  var loy=S.cart.customerId?loyaltyFor(S.cart.customerId,S.cart.lines):null;
-  var dsc=discountsFor(S.cart.lines,S.cart.customerId,S.cart.custom);
+  var dsc=discountsFor(S.cart.lines,cardsOf(S.cart),S.cart.custom),lm=dsc.loy;
   var t=calc(S.cart.lines,method,dsc.total);
   var o={id:now.getTime().toString(36)+Math.random().toString(36).slice(2,5),ts:now.getTime(),day:dayKey(now),hour:now.getHours(),dow:now.getDay(),
     label:S.cart.label||"",source:source||null,method:method,currency:currency||(method==="cash_usd"?"USD":"CRC"),rate:rate,servicePct:S.settings.servicePct,
@@ -1030,21 +1072,22 @@ function completeOrder(method,received,currency,source,mail){
     subtotal:t.subtotal,discount:t.discount,service:t.service,fee:t.fee,total:t.total,
     received:received,change:null,voided:false,updatedAt:now.getTime()};
   if(dsc.customAmount&&S.cart.custom)o.custom={type:S.cart.custom.type,value:S.cart.custom.value,reason:S.cart.custom.reason||"",by:S.cart.custom.by||"",amount:dsc.customAmount};
-  if(loy){o.customerId=loy.customer.id;o.bean=loy.earns?loy.pos:null;o.cardFilled=loy.earns?loy.pos:loy.filledBefore;
-    if(dsc.loyAmount)o.reward={pos:loy.pos,pct:loy.pct,target:loy.target,amount:dsc.loyAmount};
-    if(loy.customer.email){o.email=loy.customer.email;o.optIn=!!loy.customer.optIn}
-    var cu=S.customers[o.customerId];cu.lastSeen=now.getTime();saveCustomer(cu)}
+  if(lm&&lm.list.length){
+    o.cards=lm.list.map(function(r){return {id:r.customer.id,name:r.customer.name,bean:r.earns?r.pos:null,filled:r.earns?r.pos:r.filledBefore,reward:r.amount?{pos:r.pos,pct:r.pct,target:r.target,amount:r.amount}:null}});
+    o.customerId=o.cards[0].id;o.bean=o.cards[0].bean;o.cardFilled=o.cards[0].filled; // first card, for older readers
+    var withMail=lm.list.find(function(r){return r.customer.email});if(withMail){o.email=withMail.customer.email;o.optIn=!!withMail.customer.optIn}
+    lm.list.forEach(function(r){var cu=S.customers[r.customer.id];cu.lastSeen=now.getTime();saveCustomer(cu)})}
   if(mail&&mail.email&&EMAIL_RE.test(mail.email)){o.email=mail.email;o.optIn=!!mail.optIn;
-    if(o.customerId){var cu2=S.customers[o.customerId];if(cu2&&(cu2.email||"").toLowerCase()!==o.email.toLowerCase()&&!cu2.email){cu2.email=o.email;cu2.optIn=o.optIn;saveCustomer(cu2)}}}
+    if(o.cards&&o.cards.length===1){var cu2=S.customers[o.customerId];if(cu2&&!cu2.email){cu2.email=o.email;cu2.optIn=o.optIn;saveCustomer(cu2)}}}
   if(method==="cash_crc"&&received){var spo=splitOf(o.lines,t.total,method);o.change=received-(spo?Math.max(0,spo.food):t.total)}
   if(method==="cash_usd"&&received)o.change=Math.round(received*rate-t.total);
   saveOrder(o);
   if(S.cart.tabId){S.tabs=S.tabs.filter(function(x){return x.id!==S.cart.tabId});lsSet("tabs",S.tabs)}
-  S.cart={lines:[],label:"",tabId:null,customerId:null,custom:null};
+  S.cart={lines:[],label:"",tabId:null,cardIds:[],custom:null};
   renderCart();$("cart").classList.remove("open");
   modal('<h2>Paid '+totalText(o.lines,o.total,o.method,o.currency,o.rate)+'</h2><div class="sub">'+payLabel(o)+(o.label?" · "+esc(o.label):"")+'</div>'+
     (o.change>0?'<div class="change"><span>Give change</span><span>'+crc(o.change)+'</span></div>':"")+
-    (loy?'<div class="lcard" style="margin-top:12px"><div class="lhead"><span class="lname">'+esc(loy.customer.name)+'</span></div>'+beanRow(o.cardFilled,0)+'<div class="lmsg">'+(o.bean?(o.bean===10?"Card complete! A fresh card starts next visit.":"Bean "+o.bean+" stamped."):"No new bean, already visited today.")+(o.reward?" Used "+esc(rewardName(o.reward.pos))+" on "+esc(o.reward.target)+" (−"+crc(o.reward.amount)+").":"")+'</div></div>':"")+
+    orderCards(o).map(function(k){return '<div class="lcard" style="margin-top:12px"><div class="lhead"><span class="lname">'+esc(cardName(k))+'</span></div>'+beanRow(k.filled,0)+'<div class="lmsg">'+(k.bean?(k.bean===10?"Card complete! A fresh card starts next visit.":"Bean "+k.bean+" stamped."):"No new bean, already visited today.")+(k.reward?" Used "+esc(rewardName(k.reward.pos))+" on "+esc(k.reward.target)+" (−"+crc(k.reward.amount)+").":"")+'</div></div>'}).join("")+
     (mail&&o.email?'<div class="note" id="pdstat" style="background:rgba(57,34,10,.08)">Sending the receipt to '+esc(o.email)+'…</div>':"")+
     '<div class="mrow"><button class="btn sec" id="pdmail">'+(mail&&o.email?"Receipt options":"Email receipt")+'</button><button class="btn pri" data-close>Done</button></div>');
   $("pdmail").onclick=function(){openReceipt(o)};
@@ -1080,7 +1123,7 @@ function receiptText(o){
   var pu=printsUSD(o.lines);if(pu){if(o.subtotal-printsCRC(o.lines)>0)t.push(row("Food & drinks",crc(o.subtotal-printsCRC(o.lines))));t.push(row("Art prints",usdShort(pu)))}
   else t.push(row("Subtotal",crc(o.subtotal)));
   if(o.custom)t.push(row("Discount "+(o.custom.type==="pct"?o.custom.value+"%":""),"-"+crc(o.custom.amount)));
-  if(o.reward)t.push(row("Loyalty "+rewardName(o.reward.pos),"-"+crc(o.reward.amount)));
+  orderRewards(o).forEach(function(r){t.push(row("Loyalty "+rewardName(r.pos),"-"+crc(r.amount)))});
   if(o.service||!pu)t.push(row("Service "+(o.servicePct!=null?o.servicePct:10)+"%",crc(o.service)));
   if(o.fee)t.push(row("PayPal fee",crc(o.fee)));
   t.push(row("TOTAL",totalText(o.lines,o.total,o.method,o.currency,o.rate)));
@@ -1089,7 +1132,7 @@ function receiptText(o){
   if(o.method==="cash_usd"&&o.received)t.push(row("Received",usd(o.received)));
   if(o.method==="cash_crc"&&o.received)t.push(row("Received",crc(o.received)));
   if(o.change>0)t.push(row("Change",crc(o.change)));
-  if(o.customerId)t.push("","Loyalty card: "+(o.cardFilled||0)+" of 10 beans");
+  orderCards(o).forEach(function(k,i){t.push((i?"":"\n")+"Loyalty card"+(orderCards(o).length>1?" ("+cardName(k)+")":"")+": "+(k.filled||0)+" of 10 beans")});
   t.push("","Pura vida, and thank you for visiting!","",
     "Enjoyed your visit? Leave us a Google review:",BRAND.review,"",
     "Join our WhatsApp group for upcoming events:",BRAND.whatsapp,"",
@@ -1097,8 +1140,12 @@ function receiptText(o){
   return t.join("\n");
 }
 function loyaltyMessage(o){
-  if(!o.customerId)return "Ask for your loyalty card on your next visit.";
-  var filled=o.cardFilled||0,c=S.customers[o.customerId],nm=c?c.name:"";
+  var ks=orderCards(o);
+  if(!ks.length)return "Ask for your loyalty card on your next visit.";
+  return ks.map(cardMessage).join(" ");
+}
+function cardMessage(k){
+  var filled=k.filled||0,nm=cardName(k);
   var nextR=[3,7,10].find(function(x){return x>filled});
   return (nm?nm+", you":"You")+" have "+filled+" of 10 beans."+(filled>=10?" Card complete! A fresh one starts on your next visit.":(nextR?" "+(nextR-filled)+" more visit"+(nextR-filled>1?"s":"")+" to "+rewardName(nextR)+".":""));
 }
@@ -1186,7 +1233,7 @@ function drawReceipt(ctx,o,W,H){
   var pu=printsUSD(o.lines);y+=2;if(pu){if(o.subtotal-printsCRC(o.lines)>0){y+=26;row("Food & drinks",crc(o.subtotal-printsCRC(o.lines)),y)}y+=26;row("Art prints",usdShort(pu),y)}
   else{y+=26;row("Subtotal",crc(o.subtotal),y)}
   if(o.custom){y+=26;row("Discount"+(o.custom.type==="pct"?" "+o.custom.value+"%":"")+(o.custom.reason?" · "+o.custom.reason:""),"−"+crc(o.custom.amount),y)}
-  if(o.reward){y+=26;row("Loyalty "+rewardName(o.reward.pos)+" · "+o.reward.target,"−"+crc(o.reward.amount),y)}
+  orderRewards(o).forEach(function(r){y+=26;row("Loyalty "+rewardName(r.pos)+" · "+r.target,"−"+crc(r.amount),y)});
   if(o.service||!pu){y+=26;row("Service "+(o.servicePct!=null?o.servicePct:10)+"%",crc(o.service),y)}
   if(o.fee){y+=26;row("PayPal fee",crc(o.fee),y)}
   y+=14;ctx.fillStyle=RC.esp;ctx.fillRect(L,y,R-L,2);
@@ -1198,10 +1245,15 @@ function drawReceipt(ctx,o,W,H){
   // loyalty
   y+=46;ctx.textAlign="center";ctx.font="21px "+RC.hand;ctx.fillStyle=RC.ink;
   wrapLines(ctx,"Keep creating, keep daring, and keep showing up for your dreams",R-L-20).forEach(function(t){ctx.fillText(t,cx,y);y+=25});
-  y+=14;var filled=o.customerId?(o.cardFilled||0):0,gap=44,bx=cx-gap*4.5;
-  for(var i=1;i<=10;i++){drawBean(ctx,bx+(i-1)*gap,y,i<=filled,i===10);if(i===3||i===7||i===10){ctx.font="700 11px "+RC.mono;ctx.fillStyle=RC.bean;ctx.textAlign="center";ctx.fillText(rewardName(i),bx+(i-1)*gap,y+28)}}
-  y+=50;ctx.font="13.5px "+RC.body;ctx.fillStyle=RC.ink;ctx.textAlign="center";
-  wrapLines(ctx,loyaltyMessage(o),R-L-20).forEach(function(t){ctx.fillText(t,cx,y);y+=19});
+  var ks=orderCards(o);if(!ks.length)ks=[null];
+  ks.forEach(function(k){
+    var filled=k?(k.filled||0):0,gap=44,bx=cx-gap*4.5;
+    if(k&&orderCards(o).length>1){y+=26;ctx.font="22px "+RC.hand;ctx.fillStyle=RC.ink;ctx.textAlign="center";ctx.fillText(cardName(k),cx,y);y-=4}
+    y+=14;
+    for(var i=1;i<=10;i++){drawBean(ctx,bx+(i-1)*gap,y,i<=filled,i===10);if(i===3||i===7||i===10){ctx.font="700 11px "+RC.mono;ctx.fillStyle=RC.bean;ctx.textAlign="center";ctx.fillText(rewardName(i),bx+(i-1)*gap,y+28)}}
+    y+=50;ctx.font="13.5px "+RC.body;ctx.fillStyle=RC.ink;ctx.textAlign="center";
+    wrapLines(ctx,k?cardMessage(k):loyaltyMessage(o),R-L-20).forEach(function(t){ctx.fillText(t,cx,y);y+=19});
+  });
   // review box
   y+=16;var bxH=172;ctx.fillStyle="rgba(246,234,212,.7)";rrect(ctx,L,y,R-L,bxH,14);ctx.fill();
   var yy=y+40;ctx.font="27px "+RC.hand;ctx.fillStyle=RC.ink;ctx.fillText("Enjoyed your visit?",cx,yy);
@@ -1287,7 +1339,7 @@ function receiptHTML(o,withLogo){
   '<tr><td align="center" style="padding:20px 28px 4px"><div style="font-family:'+SER+';font-size:24px;color:'+bean+'">Thank you for visiting!</div>'+
     '<div style="font-family:'+B+';font-size:15px;color:'+ink+';padding-top:10px;line-height:1.5">Your receipt for <b style="font-family:'+M+'">'+totalText(o.lines,o.total,o.method,o.currency,o.rate)+'</b> is attached as a PDF.</div>'+
     '<div style="font-family:'+B+';font-size:12.5px;color:'+muted+';padding-top:4px">'+d.toLocaleDateString("en-US",{weekday:"long",month:"long",day:"numeric",year:"numeric"})+' · Order #'+o.id.toUpperCase()+'</div>'+
-    (o.customerId?'<div style="font-family:'+B+';font-size:13.5px;color:'+ink+';padding-top:12px">&#9749; '+esc(loyaltyMessage(o))+'</div>':"")+'</td></tr>'+
+    (orderCards(o).length?'<div style="font-family:'+B+';font-size:13.5px;color:'+ink+';padding-top:12px">&#9749; '+esc(loyaltyMessage(o))+'</div>':"")+'</td></tr>'+
   '<tr><td align="center" style="padding:22px 28px 6px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f1e3c8;border-radius:12px"><tr><td align="center" style="padding:20px 18px">'+
     '<div style="font-family:'+SER+';font-size:22px;color:'+ink+'">Enjoyed your visit?</div>'+
     '<div style="font-family:'+B+';font-size:13.5px;color:'+ink+';padding:6px 0 14px;line-height:1.45">A quick Google review helps travelers find our little corner of Playa Chiquita. It means the world to us.</div>'+
@@ -1411,10 +1463,10 @@ function renderSales(){
 function kpi(l,v,s){return '<div class="kpi"><div class="l">'+esc(l)+'</div><div class="v">'+v+'</div><div class="s">'+(s||"&nbsp;")+'</div></div>'}
 function openOrder(day,id){
   var o=S.days[day]&&S.days[day][id];if(!o)return;var d=new Date(o.ts);
-  modal('<h2>'+totalText(o.lines,o.total,o.method,o.currency,o.rate)+(o.voided?' <span class="tag">VOIDED</span>':"")+'</h2><div class="sub">'+d.toLocaleString("en-US",{weekday:"short",hour:"2-digit",minute:"2-digit"})+' · '+payLabel(o)+(o.label?" · "+esc(o.label):"")+(o.email?" · "+esc(o.email):"")+(o.source?" · found us: "+esc(sourceName(o.source)):"")+(o.customerId&&S.customers[o.customerId]?" · card: "+esc(S.customers[o.customerId].name)+(o.bean?" (bean "+o.bean+")":""):"")+'</div><table>'+
+  modal('<h2>'+totalText(o.lines,o.total,o.method,o.currency,o.rate)+(o.voided?' <span class="tag">VOIDED</span>':"")+'</h2><div class="sub">'+d.toLocaleString("en-US",{weekday:"short",hour:"2-digit",minute:"2-digit"})+' · '+payLabel(o)+(o.label?" · "+esc(o.label):"")+(o.email?" · "+esc(o.email):"")+(o.source?" · found us: "+esc(sourceName(o.source)):"")+(orderCards(o).length?" · card"+(orderCards(o).length>1?"s":"")+": "+orderCards(o).map(function(k){return esc(cardName(k))+(k.bean?" (bean "+k.bean+")":"")}).join(", "):"")+'</div><table>'+
     o.lines.map(function(l){return '<tr><td>'+l.qty+'× '+esc(l.name)+(l.mods.length?'<div style="font-size:12.5px;color:var(--ink2)">'+esc(l.mods.map(function(m){return m.name}).join(", "))+'</div>':"")+'</td><td class="r">'+lineAmt(l)+'</td></tr>'}).join("")+
     (o.custom?'<tr><td>'+esc(customLabel(o.custom))+'</td><td class="r">−'+crc(o.custom.amount)+'</td></tr>':'')+
-    (o.reward?'<tr><td>Loyalty '+esc(rewardName(o.reward.pos))+' · '+esc(o.reward.target)+'</td><td class="r">−'+crc(o.reward.amount)+'</td></tr>':'')+
+    orderRewards(o).map(function(r){return '<tr><td>Loyalty '+esc(rewardName(r.pos))+' · '+esc(r.target)+'</td><td class="r">−'+crc(r.amount)+'</td></tr>'}).join("")+
     '<tr><td>Service</td><td class="r">'+crc(o.service)+'</td></tr>'+(o.fee?'<tr><td>PayPal fee</td><td class="r">'+crc(o.fee)+'</td></tr>':"")+
     (o.method==="cash_usd"&&o.received?'<tr><td>Received</td><td class="r">'+usd(o.received)+'</td></tr>':"")+(o.method==="cash_crc"&&o.received?'<tr><td>Received</td><td class="r">'+crc(o.received)+'</td></tr>':"")+
     (o.change>0?'<tr><td>Change given</td><td class="r">'+crc(o.change)+'</td></tr>':"")+'</table>'+
@@ -1429,7 +1481,7 @@ function renderCustomers(){
   var list=findCustomers(custQ);
   var all=findCustomers("");var active30=0,cut=Date.now()-30*864e5,rewards=0,rewardAmt=0;
   all.forEach(function(c){if((c.lastSeen||0)>=cut)active30++});
-  Object.keys(S.days).forEach(function(d){Object.keys(S.days[d]).forEach(function(id){var o=S.days[d][id];if(o.reward&&!o.voided){rewards++;rewardAmt+=o.reward.amount}})});
+  Object.keys(S.days).forEach(function(d){Object.keys(S.days[d]).forEach(function(id){var o=S.days[d][id];if(!o.voided)orderRewards(o).forEach(function(r){rewards++;rewardAmt+=r.amount})})});
   var h='<h1>Customers</h1><p class="lede">Loyalty cards: one bean per visit. '+esc(rewardName(3))+' on bean 3, '+esc(rewardName(7))+' on bean 7, '+esc(rewardName(10))+' on bean 10.</p>'+
     '<div class="kpis">'+kpi("Cards",all.length,"")+kpi("Came in last 30 days",active30,"")+kpi("Rewards given",rewards,crc(rewardAmt)+" in discounts")+'</div>'+
     '<div class="bar"><input id="custq" value="'+esc(custQ)+'" placeholder="Search name, phone or email" style="flex:1;min-width:200px;padding:11px 12px;border-radius:10px;border:1px solid var(--line);background:var(--paper2)"><button class="btn pri" id="custnew" style="flex:none">+ New card</button></div>'+
@@ -1822,7 +1874,7 @@ function csvCell(v){v=v==null?"":String(v);return /[",\n]/.test(v)?'"'+v.replace
 function buildCSV(){
   var rows=[["date","time","weekday","order_id","label","payment","item","category","qty","unit_price","extras","line_total","order_subtotal","order_service","order_paypal_fee","order_total","usd_received","change_crc","voided","customer_email","news_ok","loyalty_customer","bean","loyalty_discount","custom_discount","discount_by","found_us"]];
   Object.keys(S.days).sort().forEach(function(k){dayOrders(k).forEach(function(o){var d=new Date(o.ts);o.lines.forEach(function(l,i){
-    rows.push([o.day,pad(d.getHours())+":"+pad(d.getMinutes()),DOW[o.dow],o.id,o.label,payLabel(o),l.name,(catById(l.cat)||{name:l.cat}).name,l.qty,l.price,l.mods.map(function(m){return m.name+" "+m.price}).join("; "),lineTotal(l),i?"":o.subtotal,i?"":o.service,i?"":o.fee,i?"":o.total,i?"":(o.method==="cash_usd"?o.received||"":""),i?"":(o.change||""),o.voided?"yes":"",i?"":(o.email||""),i?"":(o.optIn?"yes":""),i?"":(o.customerId&&S.customers[o.customerId]?S.customers[o.customerId].name:""),i?"":(o.bean||""),i?"":(o.reward?o.reward.amount:""),i?"":(o.custom?o.custom.amount:""),i?"":(o.custom?o.custom.by:""),i?"":(o.source?sourceName(o.source):"")])})})});
+    rows.push([o.day,pad(d.getHours())+":"+pad(d.getMinutes()),DOW[o.dow],o.id,o.label,payLabel(o),l.name,(catById(l.cat)||{name:l.cat}).name,l.qty,l.price,l.mods.map(function(m){return m.name+" "+m.price}).join("; "),lineTotal(l),i?"":o.subtotal,i?"":o.service,i?"":o.fee,i?"":o.total,i?"":(o.method==="cash_usd"?o.received||"":""),i?"":(o.change||""),o.voided?"yes":"",i?"":(o.email||""),i?"":(o.optIn?"yes":""),i?"":orderCards(o).map(cardName).join("; "),i?"":orderCards(o).map(function(k){return k.bean||""}).filter(String).join("; "),i?"":(orderRewards(o).reduce(function(a,r){return a+r.amount},0)||""),i?"":(o.custom?o.custom.amount:""),i?"":(o.custom?o.custom.by:""),i?"":(o.source?sourceName(o.source):"")])})})});
   return rows.map(function(r){return r.map(csvCell).join(",")}).join("\n");
 }
 async function exportCSV(){
