@@ -450,7 +450,7 @@ var SMOOTHIE_MODS=[["+ Bee pollen",700],["+ Spirulina",700],["+ Collagen",700],[
 var GF_MODS=[["Gluten free",0]];
 var DEFAULT_CATS=[
  {id:"coffee",name:"Coffee",mods:COFFEE_MODS,items:[["Espresso",1300],["Macchiato",1600],["Cortado",1600],["Americano",1800],["Flat White",2800],["Latte",2800],["Cappuccino",2700],["Affogato",3000],["Mocaccino",3500],["Pour Over",3000],["Vanilla Latte",2900],["Love Potion",3000],["Espresso Tonic",3700],["Symbiosis",3000],["Amber Rain",2600],["Tropical Energy",2800]]},
- {id:"infusions",name:"Infusions",mods:INF_MODS,items:[["Matcha Latte",2700],["Caribbean Matcha",3000],["Sweet Kiss",3000],["Vanilla Jungle",3000],["Golden Milk",2800],["House Chai Latte",2800],["Dirty Chai Latte",3400],["Cacao Howler",3000],["Jungle Tea",1300]]},
+ {id:"infusions",name:"Infusions",mods:INF_MODS,items:[["Matcha Latte",2700],["Caribbean Matcha",3000],["Sweet Kiss",3000],["Vanilla Jungle",3000],["Golden Milk",2800],["Golden Matcha",3000],["House Chai Latte",2800],["Dirty Chai Latte",3400],["Cacao Howler",3000],["Jungle Tea",1300]]},
  {id:"smoothies",name:"Smoothies",mods:SMOOTHIE_MODS,items:[["Guerrero Solar",4000],["Jungle Shaman",4000],["Amor de Caribe",4000],["Paradise",3000],["Magianatura",4200],["Ensueño del Mar",4000],["Mango Bloom",3800],["Tropics",2000]]},
  {id:"pleasures",name:"Sweet Pleasures",mods:[],items:[["Chocolate Frappuccino",4600],["Coffee Passion Frappuccino",4600],["Matcha Mango Frappuccino",4700],["Matcha Passion Frappuccino",4700],["Affogato Milkshake",4700]]},
  {id:"mocktails",name:"Mocktails",mods:[],items:[["Golden Mane",4800],["Skinni Dipp",4800]]},
@@ -458,7 +458,7 @@ var DEFAULT_CATS=[
  {id:"sweets",name:"Sweet Things",mods:[],items:[["Medialunas",1800,[["Dulce de leche",700],["Homemade jam",500],["Nutella",700]]],["Triple Chocolate Cookie",1800,[["Ice cream",1000]]],["Passionfruit Cheesecake",3700],["Vegan Snickers",4500],["100 Hour Brownie",4400,[["Dulce de leche",700],["Ice cream",1000]]],["Banana Flambé",5400],["Bliss Ball",1800]]},
  {id:"toasts",name:"Toasts",mods:GF_MODS,items:[["Pechocha",6000],["Soulmate",7800],["Tomate",4000],["Avo",5000],["Vegan",5900],["Tuna Tataki",7700],["Morning Toast",3200]]},
  {id:"sandwiches",name:"Sandwiches",mods:GF_MODS,items:[["Ham and Cheese",6000],["Veggie Party",8000],["Mi Amor",3200],["Roast Beef",8700],["Sunrise",8600]]},
- {id:"goods",name:"More Goods",mods:[],items:[["Tuna Tartare",9000],["Rooted Salad",7900],["Healthy Baked Salmon",10600]]},
+ {id:"goods",name:"More Goods",mods:[],items:[["Tuna Tartare",9000],["Rooted Salad",7900,[["Extra tuna",3000]]],["Healthy Baked Salmon",10600]]},
  {id:"art",name:"Art & Prints",mods:[],noService:true,usd:true,items:[["Small print",22],["Large print",120]]}
 ];
 function slug(s){return s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"")}
@@ -514,7 +514,18 @@ function migrateMenu(){ // mig3: "Extra milk" button on coffee and infusions
   S.menu.mig3=true;S.menu.updatedAt=Date.now();S.cfgPending.menu=true;try{localStorage.setItem("cj_menu",JSON.stringify(S.menu))}catch(e){}
   return true;
 }
-migrateMenu();
+function migrateMenu4(){ // mig4: Golden Matcha, and Extra tuna on the Rooted Salad
+  if(S.menu.mig4)return;
+  if(!S.menu.items.some(function(i){return i.id==="infusions-golden-matcha"})){
+    var at=S.menu.items.findIndex(function(i){return i.id==="infusions-golden-milk"});
+    var gm={id:"infusions-golden-matcha",name:"Golden Matcha",price:3000,cat:"infusions",soldOut:false};
+    if(at>=0)S.menu.items.splice(at+1,0,gm);else S.menu.items.push(gm);
+  }
+  var rs=S.menu.items.find(function(i){return i.id==="goods-rooted-salad"});
+  if(rs){rs.mods=rs.mods||[];if(!rs.mods.some(function(m){return /tuna/i.test(m.name)}))rs.mods.push({name:"Extra tuna",price:3000})}
+  S.menu.mig4=true;S.menu.updatedAt=Date.now();S.cfgPending.menu=true;try{localStorage.setItem("cj_menu",JSON.stringify(S.menu))}catch(e){}
+}
+migrateMenu();migrateMenu4();
 function persist(){lsSet("days",S.days);lsSet("pending",S.pending);lsSet("cfgPending",S.cfgPending);lsSet("customers",S.customers);lsSet("custPending",S.custPending);lsSet("expenses",S.expenses);lsSet("expPending",S.expPending);lsSet("ingredients",S.ingredients)}
 if(!S.settings.loyalty)S.settings.loyalty=JSON.parse(JSON.stringify(DEFAULT_SETTINGS.loyalty));
 
@@ -2130,7 +2141,7 @@ async function pullAll(){
     if(ig.exists){var igd=ig.data();if((igd.updatedAt||0)>(S.ingredients.updatedAt||0))S.ingredients=JSON.parse(JSON.stringify(igd));else if((S.ingredients.updatedAt||0)>(igd.updatedAt||0))S.cfgPending.ingredients=true}
     else if(S.ingredients.updatedAt)S.cfgPending.ingredients=true;
     var m=await DB.doc("config/menu").get();
-    if(m.exists){var md=m.data();if((md.updatedAt||0)>(S.menu.updatedAt||0)){S.menu=JSON.parse(JSON.stringify(md));lsSet("menu",S.menu);migrateMenu()}else if((S.menu.updatedAt||0)>(md.updatedAt||0))S.cfgPending.menu=true}
+    if(m.exists){var md=m.data();if((md.updatedAt||0)>(S.menu.updatedAt||0)){S.menu=JSON.parse(JSON.stringify(md));lsSet("menu",S.menu);migrateMenu();migrateMenu4()}else if((S.menu.updatedAt||0)>(md.updatedAt||0))S.cfgPending.menu=true}
     else if(S.menu.updatedAt)S.cfgPending.menu=true;
     var st=await DB.doc("config/settings").get();
     if(st.exists){var sd=st.data();if((sd.updatedAt||0)>(S.settings.updatedAt||0)){S.settings=Object.assign({},DEFAULT_SETTINGS,sd);if(!S.settings.loyalty)S.settings.loyalty=JSON.parse(JSON.stringify(DEFAULT_SETTINGS.loyalty));lsSet("settings",S.settings)}else if((S.settings.updatedAt||0)>(sd.updatedAt||0))S.cfgPending.settings=true}
