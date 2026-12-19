@@ -1152,7 +1152,7 @@ function completeOrder(method,received,currency,source,mail){
 function saveOrder(o){
   (S.days[o.day]=S.days[o.day]||{})[o.id]=o;
   (S.pending[o.day]=S.pending[o.day]||{})[o.id]=true;
-  persist();scheduleSync();
+  persist();refreshSyncLabel();clearTimeout(syncTimer);syncNow(); // send a sale right away, not after a delay
 }
 
 // ---------- Email receipts ----------
@@ -2055,7 +2055,7 @@ function renderSettings(){
 }
 
 // ---------- Cloud sync (claude db) ----------
-var DB=null,syncTimer=null,syncing=false,cloudState="local";
+var DB=null,syncTimer=null,syncing=false,syncAgain=false,cloudState="local";
 function setSync(state,txt){cloudState=state;$("syncdot").className="dot"+(state==="ok"?" ok":state==="wait"?" wait":"");$("synctxt").textContent=txt}
 function pendingCount(){var n=Object.keys(S.custPending).length+Object.keys(S.expPending).length+(S.cfgPending.ingredients?1:0);Object.keys(S.pending).forEach(function(d){n+=Object.keys(S.pending[d]).length});return n+(S.cfgPending.menu?1:0)+(S.cfgPending.settings?1:0)}
 function refreshSyncLabel(){
@@ -2072,7 +2072,7 @@ async function writeMerge(ref,payload){
   }
 }
 async function syncNow(){
-  if(!DB||syncing)return;syncing=true;
+  if(!DB)return;if(syncing){syncAgain=true;return}syncing=true;syncAgain=false;
   try{
     var days=Object.keys(S.pending);
     for(var i=0;i<days.length;i++){
@@ -2094,7 +2094,7 @@ async function syncNow(){
   }catch(e){
     if(e&&e.code==="quota_exceeded")setSync("wait","Cloud storage full. Export CSV.");
     else{setSync("wait",pendingCount()+" waiting (offline?)");clearTimeout(syncTimer);syncTimer=setTimeout(syncNow,30000)}
-  }finally{syncing=false}
+  }finally{syncing=false;if(syncAgain){syncAgain=false;scheduleSync()}}
 }
 async function pullAll(){
   if(!DB)return;
@@ -2149,6 +2149,29 @@ async function initCloud(){
   await pullAll();await syncNow();refreshSyncLabel();
 }
 window.addEventListener("online",function(){scheduleSync()});
+// Keep every device up to date: send anything waiting when the app is put away,
+// and fetch the other devices' sales when it comes back and every 2 minutes while open.
+function flushBeacon(){
+  if(!backendReady()||!navigator.sendBeacon)return;
+  Object.keys(S.pending).forEach(function(d){
+    var orders={};Object.keys(S.pending[d]||{}).forEach(function(id){if(S.days[d]&&S.days[d][id])orders[id]=S.days[d][id]});
+    if(!Object.keys(orders).length)return;
+    try{navigator.sendBeacon(BACKEND_URL,new Blob([JSON.stringify({key:shopKey(),action:"update",path:"days/"+d,data:{day:d,orders:orders}})],{type:"text/plain;charset=utf-8"}))}catch(e){}
+  });
+}
+var lastRefresh=Date.now();
+async function refreshFromCloud(){
+  if(!DB||syncing||document.hidden)return;
+  var ae=document.activeElement;if($("scrim").classList.contains("on")||(ae&&/INPUT|TEXTAREA|SELECT/.test(ae.tagName)))return;
+  lastRefresh=Date.now();
+  try{await syncNow();await pullAll();refreshSyncLabel()}catch(e){}
+}
+document.addEventListener("visibilitychange",function(){
+  if(document.hidden)flushBeacon();
+  else if(Date.now()-lastRefresh>5000)refreshFromCloud();
+});
+window.addEventListener("pagehide",flushBeacon);
+setInterval(function(){if(Date.now()-lastRefresh>110000)refreshFromCloud()},30000);
 
 // ---------- Boot ----------
 if(!catById(S.cat))S.cat=S.menu.cats[0].id;
