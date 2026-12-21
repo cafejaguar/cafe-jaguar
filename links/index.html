@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Café Jaguar · Playa Chiquita</title>
+<meta name="description" content="Café Jaguar, café de especialidad y galería de arte en Playa Chiquita, Costa Rica. Menú, reseñas y contacto. Specialty coffee & art gallery: menu, reviews and contact.">
+<meta name="theme-color" content="#decbaa">
+<link rel="icon" href="../icon-192.png">
+<link rel="apple-touch-icon" href="../icon-180.png">
+<style>
+@font-face{font-family:"Gochi Hand";src:url(../menu/fonts/gochi-hand.woff) format("woff");font-display:swap}
+@font-face{font-family:"Crimson";src:url(../menu/fonts/crimson.woff) format("woff");font-weight:400;font-display:swap}
+@font-face{font-family:"Crimson";src:url(../menu/fonts/crimson-semibold.woff) format("woff");font-weight:600;font-display:swap}
+:root{--ink:#1f150b;--paper:#decbaa}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;min-height:100dvh;color:var(--ink);background:var(--paper) url(../menu/paper.jpg) repeat;background-size:600px;font-family:"Crimson",Georgia,serif;display:flex;flex-direction:column;align-items:center;overflow-x:hidden}
+.wrap{position:relative;width:100%;max-width:460px;padding:44px 22px 36px;flex:1;display:flex;flex-direction:column;align-items:center}
+.branch{position:fixed;top:-30px;width:140px;opacity:.38;pointer-events:none;z-index:0}
+.branch.l{left:-60px}
+.branch.r{right:-60px;transform:scaleX(-1)}
+header{position:relative;z-index:1;text-align:center}
+h1{font-family:"Gochi Hand",cursive;font-weight:400;font-size:48px;line-height:1;letter-spacing:2px;margin:22px 0 0}
+h1 .g{position:relative;display:inline-block}
+h1 .g svg{position:absolute;left:50%;top:-8px;transform:translateX(-50%);width:20px;height:12px;overflow:visible}
+.tag{margin:8px 0 0;font-size:17px}
+.tag span{display:block;font-size:15px;opacity:.75}
+.links{position:relative;z-index:1;width:100%;display:flex;flex-direction:column;gap:12px;margin-top:34px}
+.links a{display:flex;align-items:center;gap:14px;text-decoration:none;color:var(--ink);border:1.6px solid var(--ink);border-radius:16px;padding:13px 18px;background:rgba(255,248,235,.32);transition:background .15s}
+.links a:active,.links a:hover{background:rgba(255,248,235,.6)}
+.links a.main{background:var(--ink);color:var(--paper)}
+.links svg{width:26px;height:26px;flex:none}
+.links b{display:block;font-family:"Gochi Hand",cursive;font-weight:400;font-size:23px;line-height:1.1}
+.links small{display:block;font-size:15.5px;line-height:1.25;opacity:.85}
+.stars{letter-spacing:1px;font-size:13px;margin-right:4px}
+footer{position:relative;z-index:1;text-align:center;margin-top:30px;font-size:15.5px;line-height:1.5}
+footer .pay{font-family:"Gochi Hand",cursive;font-size:19px}
+</style>
+</head>
+<body>
+<img class="branch l" src="../menu/branch.png" alt="">
+<img class="branch r" src="../menu/branch.png" alt="">
+<div class="wrap">
+  <header>
+    <h1>CAFE JA<span class="g"><svg viewBox="0 0 30 14" aria-hidden="true"><path d="M5,12 L3,3" stroke="#1f150b" stroke-width="3" stroke-linecap="round"/><path d="M15,11 L15,1" stroke="#1f150b" stroke-width="3" stroke-linecap="round"/><path d="M25,12 L27,3" stroke="#1f150b" stroke-width="3" stroke-linecap="round"/></svg>G</span>UAR</h1>
+    <p class="tag">Café de especialidad y galería de arte<span>Specialty coffee &amp; art gallery · Playa Chiquita</span></p>
+  </header>
+
+  <nav class="links">
+    <a class="main" href="../menu/es/">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 3h11l3 3v15H5z"/><path d="M8.5 9h7M8.5 13h7M8.5 17h4"/></svg>
+      <span><b>Menú</b><small>En español</small></span>
+    </a>
+    <a class="main" href="../menu/en/">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M5 3h11l3 3v15H5z"/><path d="M8.5 9h7M8.5 13h7M8.5 17h4"/></svg>
+      <span><b>Menu</b><small>In English</small></span>
+    </a>
+    <a href="https://search.google.com/local/writereview?placeid=ChIJ0z0juGpFpo8RKcnr7CcrQw8">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.9z"/></svg>
+      <span><b>Dejanos una reseña</b><small><span class="stars">★★★★★</span> Leave us a Google review</small></span>
+    </a>
+    <a href="https://www.instagram.com/_cafejaguar_/">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.3" cy="6.7" r=".6" fill="currentColor"/></svg>
+      <span><b>Instagram</b><small>@_cafejaguar_</small></span>
+    </a>
+    <a href="https://chat.whatsapp.com/HDBvgq6sbjHGcd7GebGX0E">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="9" r="3"/><circle cx="16.5" cy="9.5" r="2.5"/><path d="M2.5 19c.6-3 2.8-4.6 5.5-4.6s4.9 1.6 5.5 4.6M14 15c.8-.4 1.6-.6 2.5-.6 2.2 0 3.9 1.4 4.5 4.1"/></svg>
+      <span><b>Eventos</b><small>Grupo de WhatsApp · Events group</small></span>
+    </a>
+    <a href="https://api.whatsapp.com/send?phone=50689729543">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M4 20l1.3-3.8A8 8 0 1 1 8 19z"/><path d="M9 8.5c0 3 3 6.5 6.5 6.5l1-1.6-2-1-.9.8c-1-.4-2-1.4-2.4-2.4l.8-.9-1-2z"/></svg>
+      <span><b>WhatsApp</b><small>+506 8972 9543</small></span>
+    </a>
+  </nav>
+
+  <footer>
+    <div class="pay">Sinpe · Efectivo / Cash</div>
+    <div>Playa Chiquita · Costa Rica</div>
+    <div>♥</div>
+  </footer>
+</div>
+</body>
+</html>
