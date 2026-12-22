@@ -287,12 +287,7 @@ function payroll_(sh, service, st) { // each person has their own % of the servi
   return { people: people, answered: !!(sh && sh.answered), total: people.reduce(function (a, p) { return a + p.total; }, 0) };
 }
 
-// Run once from the editor: the daily report goes out at 6:30pm (Costa Rica), every day but Tuesday.
-function setupReportTrigger() {
-  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'dailyReport') ScriptApp.deleteTrigger(t); });
-  ScriptApp.newTrigger('dailyReport').timeBased().atHour(18).nearMinute(30).everyDays(1).inTimezone(TZ).create();
-}
-
+// The daily report trigger is set in Triggers to "Day timer, 6pm to 7pm" (Costa Rica). Tuesdays are skipped in dailyReport.
 function sendMonthNow() { monthlyReport(Utilities.formatDate(new Date(), TZ, 'yyyy-MM')); }
 
 function monthlyReport(mk) {
