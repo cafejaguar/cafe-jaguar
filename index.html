@@ -478,10 +478,10 @@ function buildDefaultMenu(){
 var DEFAULT_SETTINGS={rate:400,servicePct:10,paypalPct:13,artPct:25,closeHour:18.5,staffSharePct:50,workers:[],loyalty:{r3:30,r7:50,r10:100,scope:"drink"},updatedAt:0};
 var DRINK_CATS=["coffee","infusions","smoothies","pleasures","mocktails","refresh"];
 var DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-var METHODS={cash_crc:"Cash ₡",cash_usd:"Cash $",sinpe:"SINPE",paypal:"PayPal"};
+var METHODS={cash_crc:"Cash ₡",cash_usd:"Cash $",sinpe:"SINPE",paypal:"PayPal",later:"Pay later"};
 var SOURCES=[["maps","Google Maps"],["passing","Walking or driving by"],["hotel","Hotel or host"],["instagram","Instagram"],["friend","A friend told them"],["rescue","Jaguar Rescue Center"],["whatsapp","WhatsApp group"],["event","An event"],["regular","Regular"],["other","Other"]];
 function sourceName(k){var x=SOURCES.find(function(s){return s[0]===k});return x?x[1]:k}
-function payLabel(o){return METHODS[o.method]+(o.currency==="USD"&&o.method!=="cash_usd"?" ($)":"")}
+function payLabel(o){if(o.owed&&o.owed.paid)return METHODS[o.method]+" (paid later)";return METHODS[o.method]+(o.currency==="USD"&&o.method!=="cash_usd"?" ($)":"")}
 
 // ---------- Local storage ----------
 function lsGet(k,d){try{var v=localStorage.getItem("cj_"+k);return v?JSON.parse(v):d}catch(e){return d}}
@@ -1077,7 +1077,7 @@ function openCheckout(){
 }
 function openCharge(pre){
   if(!S.cart.lines.length)return;
-  var st={cur:"CRC",kind:"cash",source:null,email:(pre&&pre.email)||"",optIn:!!(pre&&pre.optIn)};
+  var st={cur:"CRC",kind:"cash",source:null,email:(pre&&pre.email)||"",optIn:!!(pre&&pre.optIn),oname:S.cart.label||"",ophone:""};
   var ids=cardsOf(S.cart);
   if(S.cart.custom&&/rescue/i.test(S.cart.custom.reason||""))st.source="rescue";
   else if(ids.some(function(id){return custOrders(id).length}))st.source="regular";
@@ -1086,7 +1086,7 @@ function openCharge(pre){
   function totals(){return calc(S.cart.lines,method(),dsc.total)}
   function dueCRC(t){var sp=splitOf(S.cart.lines,t.total,method());return sp?Math.max(0,sp.food):t.total}
   function render(){
-    var t=totals(),isUsd=st.cur==="USD",cash=st.kind==="cash";
+    var t=totals(),isUsd=st.cur==="USD",cash=st.kind==="cash",later=st.kind==="later";
     var quick="";
     if(cash&&!isUsd)quick=[["Exact",dueCRC(t)],["₡5,000",5000],["₡10,000",10000],["₡20,000",20000]].filter(function(q){return q[1]>=dueCRC(t)||q[0]==="Exact"}).map(function(q){return '<button data-v="'+q[1]+'">'+q[0]+'</button>'}).join("");
     if(cash&&isUsd)quick=[5,10,20,25,30,40,50,100].filter(function(v){return v>=t.usd}).slice(0,5).map(function(v){return '<button data-v="'+v+'">$'+v+'</button>'}).join("");
@@ -1098,12 +1098,16 @@ function openCharge(pre){
       (t.fee?'<div class="trow"><span>PayPal '+S.settings.paypalPct+'%</span><span>'+crc(t.fee)+'</span></div>':"")+
       '<div class="usdbig"><span>Total'+(printsUSD(S.cart.lines)&&!isUsd?"":" in "+(isUsd?"dollars":"colones"))+'</span><b>'+totalText(S.cart.lines,t.total,method(),st.cur)+'</b><small>'+(printsUSD(S.cart.lines)?'Art prints are always charged in dollars':(isUsd?crc(t.total):usd(t.usd))+' · ₡'+S.settings.rate+' per dollar')+'</small></div>'+
       '<div class="field" style="margin-top:12px"><label>Currency</label></div><div class="seg2" id="curseg"><button data-cur="CRC" class="'+(!isUsd?"on":"")+'">₡ Colones</button><button data-cur="USD" class="'+(isUsd?"on":"")+'">$ Dollars</button></div>'+
-      '<div class="field" style="margin-top:10px"><label>Paid by</label></div><div class="seg2 three" id="kindseg">'+[["cash","Cash"],["sinpe","SINPE"],["paypal","PayPal"]].map(function(k){return '<button data-k="'+k[0]+'" class="'+(st.kind===k[0]?"on":"")+'">'+k[1]+(k[0]==="paypal"?'<small>+'+S.settings.paypalPct+'%</small>':"")+'</button>'}).join("")+'</div>'+
+      '<div class="field" style="margin-top:10px"><label>Paid by</label></div><div class="seg2 three" id="kindseg" style="flex-wrap:wrap">'+[["cash","Cash"],["sinpe","SINPE"],["paypal","PayPal"],["later","Pay later"]].map(function(k){return '<button data-k="'+k[0]+'" class="'+(st.kind===k[0]?"on":"")+'">'+k[1]+(k[0]==="paypal"?'<small>+'+S.settings.paypalPct+'%</small>':"")+'</button>'}).join("")+'</div>'+
+      (later?'<div class="note" style="margin-top:12px;background:rgba(92,58,30,.08);border-radius:12px;padding:10px 12px;font-size:13.5px">They’ll come back and pay. The POS will remind you every 3 days with a WhatsApp message ready to send.</div>'+
+        '<div class="field" style="margin-top:10px"><label>Their name</label><input id="owname" autocomplete="off" value="'+esc(st.oname)+'" placeholder="e.g. Laura"></div>'+
+        '<div class="field"><label>Phone (WhatsApp)</label><input id="owphone" type="tel" inputmode="tel" autocomplete="off" value="'+esc(st.ophone)+'" placeholder="e.g. 8888 1234 or +1 555 123 4567"></div>':'')+
       (cash?'<div class="field" style="margin-top:12px"><label>Customer pays with ('+(isUsd?"$":"₡")+')</label><input id="recv" type="text" inputmode="'+(isUsd?"decimal":"numeric")+'" autocomplete="off" placeholder="'+(isUsd?"e.g. 20":"e.g. 12.000")+'"><div class="quick" id="quick">'+quick+'</div></div><div id="chg"></div>':"")+
       '<div class="field" style="margin-top:12px"><label>Email the receipt <span style="text-transform:none;letter-spacing:0;font-family:Manrope,sans-serif;font-weight:500;color:var(--muted)">(optional)</span></label><input id="ckemail" type="email" inputmode="email" autocomplete="off" autocapitalize="off" spellcheck="false" value="'+esc(st.email)+'" placeholder="name@example.com"><div id="ckemailbad" class="note err" style="display:none;margin-top:6px">That email doesn’t look right. Fix it or clear it.</div></div>'+
       '<label class="check" id="ckoptwrap" style="'+(st.email?"":"display:none")+'"><input type="checkbox" id="ckoptin"'+(st.optIn?" checked":"")+'> They’d like news and events from Café Jaguar</label>'+
       '<div class="field" style="margin-top:12px"><label>How did they find us? <span style="text-transform:none;letter-spacing:0;font-family:Manrope,sans-serif;font-weight:500;color:var(--muted)">(ask, tap one, or skip)</span></label><div class="quick" id="srcq">'+SOURCES.map(function(x){return '<button data-s="'+x[0]+'" class="src'+(st.source===x[0]?" on":"")+'">'+x[1]+'</button>'}).join("")+'</div></div>'+
-      '<div class="mrow"><button class="btn ghost" data-close>Back</button><button class="btn pri" id="payok">Confirm paid</button></div>');
+      '<div class="mrow"><button class="btn ghost" data-close>Back</button><button class="btn pri" id="payok">'+(later?"Save as owed":"Confirm paid")+'</button></div>');
+    if(later){$("owname").oninput=function(){st.oname=this.value;updatePayBtn()};$("owphone").oninput=function(){st.ophone=this.value;updatePayBtn()}}
     $("srcq").onclick=function(e){var b=e.target.closest("button");if(!b)return;st.source=st.source===b.dataset.s?null:b.dataset.s;Array.prototype.forEach.call(this.children,function(c){c.classList.toggle("on",c.dataset.s===st.source)})};
     var em=$("ckemail");
     em.oninput=function(){st.email=em.value.trim();$("ckoptwrap").style.display=st.email?"":"none";checkEmail(false)};
@@ -1114,7 +1118,10 @@ function openCharge(pre){
     var r=$("recv");
     if(r){r.oninput=updateChange;
       $("quick").onclick=function(e){var b=e.target.closest("button");if(b){r.value=isUsd?b.dataset.v:Number(b.dataset.v).toLocaleString("es-CR");updateChange()}}}
-    $("payok").onclick=function(){if(!checkEmail(true))return;var v=r?parseAmount(r.value,isUsd):NaN;completeOrder(method(),v>0?v:null,st.cur,st.source,{email:st.email,optIn:st.optIn})};
+    $("payok").onclick=function(){if(!checkEmail(true))return;var v=r?parseAmount(r.value,isUsd):NaN;
+      if(later){if(!st.oname.trim()||phoneDigits(st.ophone).length<8){toast("Add their name and phone");return}
+        completeOrder("later",null,st.cur,st.source,{email:st.email,optIn:st.optIn},{name:st.oname.trim(),phone:st.ophone.trim(),since:Date.now(),reminded:null,paid:false});return}
+      completeOrder(method(),v>0?v:null,st.cur,st.source,{email:st.email,optIn:st.optIn})};
     checkEmail(false);
   }
   function emailBad(){return !!st.email&&!EMAIL_RE.test(st.email)}
@@ -1128,6 +1135,7 @@ function openCharge(pre){
     var t=totals(),isUsd=st.cur==="USD",r=$("recv");
     if(r){var v=parseAmount(r.value,isUsd);if(v>0)owed=(isUsd?v*S.settings.rate-t.total:v-dueCRC(t))<0}
     b.disabled=owed||emailBad();
+    if(st.kind==="later"){b.disabled=emailBad()||!st.oname.trim()||phoneDigits(st.ophone).length<8;b.textContent="Save as owed";return}
     b.textContent=st.email&&!emailBad()?"Confirm paid & email":"Confirm paid";
   }
   function updateChange(){
@@ -1140,7 +1148,7 @@ function openCharge(pre){
   }
   render();
 }
-function completeOrder(method,received,currency,source,mail){
+function completeOrder(method,received,currency,source,mail,owed){
   var now=new Date(),rate=S.settings.rate;
   var dsc=discountsFor(S.cart.lines,cardsOf(S.cart),S.cart.custom),lm=dsc.loy;
   var t=calc(S.cart.lines,method,dsc.total);
@@ -1149,6 +1157,7 @@ function completeOrder(method,received,currency,source,mail){
     lines:S.cart.lines.map(function(l){var x={itemId:l.itemId,name:l.name,cat:l.cat,price:l.price,qty:l.qty,mods:l.mods,note:l.note,noService:!!l.noService};if(l.usd!=null)x.usd=l.usd;if(isArtLine(l)){x.artist=itemArtist(l);x.artPct=l.artPct!=null?l.artPct:artPct();if(l.artistUsd!=null)x.artistUsd=l.artistUsd}return x}),
     subtotal:t.subtotal,discount:t.discount,service:t.service,fee:t.fee,total:t.total,
     received:received,change:null,voided:false,updatedAt:now.getTime()};
+  if(owed){o.owed=owed;if(!o.label)o.label=owed.name}
   if(dsc.customAmount&&S.cart.custom)o.custom={type:S.cart.custom.type,value:S.cart.custom.value,reason:S.cart.custom.reason||"",by:S.cart.custom.by||"",amount:dsc.customAmount};
   if(lm&&lm.list.length){
     o.cards=lm.list.map(function(r){return {id:r.customer.id,name:r.customer.name,bean:r.earns?r.pos:null,filled:r.earns?r.pos:r.filledBefore,reward:r.amount?{pos:r.pos,pct:r.pct,target:r.target,amount:r.amount}:null}});
@@ -1163,7 +1172,7 @@ function completeOrder(method,received,currency,source,mail){
   if(S.cart.tabId){S.tabs=S.tabs.filter(function(x){return x.id!==S.cart.tabId});lsSet("tabs",S.tabs)}
   S.cart={lines:[],label:"",tabId:null,cardIds:[],custom:null};
   renderCart();$("cart").classList.remove("open");
-  modal('<h2>Paid '+totalText(o.lines,o.total,o.method,o.currency,o.rate)+'</h2><div class="sub">'+payLabel(o)+(o.label?" · "+esc(o.label):"")+'</div>'+
+  modal('<h2>'+(o.owed&&!o.owed.paid?"Owed ":"Paid ")+totalText(o.lines,o.total,o.method,o.currency,o.rate)+'</h2><div class="sub">'+payLabel(o)+(o.label?" · "+esc(o.label):"")+'</div>'+
     (o.change>0?'<div class="change"><span>Give change</span><span>'+crc(o.change)+'</span></div>':"")+
     orderCards(o).map(function(k){return '<div class="lcard" style="margin-top:12px"><div class="lhead"><span class="lname">'+esc(cardName(k))+'</span></div>'+beanRow(k.filled,0)+'<div class="lmsg">'+(k.bean?(k.bean===10?"Card complete! A fresh card starts next visit.":"Bean "+k.bean+" stamped."):"No new bean, already visited today.")+(k.reward?" Used "+esc(rewardName(k.reward.pos))+" on "+esc(k.reward.target)+" (−"+crc(k.reward.amount)+").":"")+'</div></div>'}).join("")+
     (mail&&o.email?'<div class="note" id="pdstat" style="background:rgba(57,34,10,.08)">Sending the receipt to '+esc(o.email)+'…</div>':"")+
@@ -1552,12 +1561,12 @@ function renderSales(){
     '<div class="kpis">'+
     kpi("Café",crc(s.cafe),s.cafeOrders+" order"+(s.cafeOrders===1?"":"s")+(s.cafeOrders?" · avg "+crc(s.cafe/s.cafeOrders):""))+
     kpi("Art",a.n?usd(a.usd):"—",a.n?a.n+" piece"+(a.n>1?"s":"")+" · yours "+usd(a.cafe):"no art sold")+
-    kpi("Collected in total",crc(s.total),usd(s.total/S.settings.rate))+
+    kpi("Sales in total",crc(s.total),s.by.later.n?"owed "+crc(s.by.later.total)+" (pay later)":usd(s.total/S.settings.rate))+
     kpi("Service "+S.settings.servicePct+"%",crc(s.service),s.discount?"loyalty discounts −"+crc(s.discount):(s.fee?"PayPal fees "+crc(s.fee):""))+
     '</div><div class="cols">'+drawerCard(salesDay)+
     '<div class="card"><h3>By payment</h3><p class="hint">Check SINPE and PayPal against your phone notifications.</p><table>'+
     Object.keys(METHODS).map(function(k){return '<tr><td>'+METHODS[k]+'</td><td class="r">'+s.by[k].n+' orders</td><td class="r">'+crc(s.by[k].total)+'</td></tr>'}).join("")+'</table></div></div>'+
-    staffCard(salesDay)+artCard(a,"Art sold")+
+    owedCard()+staffCard(salesDay)+artCard(a,"Art sold")+
     '<div class="card"><h3>Orders</h3><p class="hint">Tap an order to see it or void a mistake.</p>'+
     (list.length?'<table><tr><th>Time</th><th>Items</th><th>Paid</th><th class="r">Total</th></tr>'+list.slice().reverse().map(function(o){
       var d=new Date(o.ts);var items=o.lines.map(function(l){return (l.qty>1?l.qty+"× ":"")+l.name}).join(", ");
@@ -1568,7 +1577,7 @@ function renderSales(){
   if($("dtoday"))$("dtoday").onclick=function(){salesDay=today;renderSales()};
   if($("dclose"))$("dclose").onclick=function(){maybeAskDrawer(true)};
   if($("drawbtn"))$("drawbtn").onclick=function(){openDrawer(salesDay)};
-  bindStaffChips($("salespage"),renderSales);
+  bindStaffChips($("salespage"),renderSales);bindOwed($("salespage"),renderSales);
   Array.prototype.forEach.call(document.querySelectorAll("#salespage tr.click"),function(r){r.onclick=function(){openOrder(salesDay,r.dataset.o)}});
 }
 function bindSalesMode(){$("smode").onclick=function(e){var b=e.target.closest("[data-m]");if(!b)return;salesMode=b.dataset.m;if(salesMode==="month")salesMonth=salesDay.slice(0,7);renderSales()}}
@@ -1599,6 +1608,59 @@ function renderSalesMonth(seg){
   $("mnext").onclick=function(){if(mk<cur){salesMonth=shiftMonth(mk,1);renderSales()}};
   Array.prototype.forEach.call(document.querySelectorAll("#salespage tr.click"),function(r){r.onclick=function(){salesDay=r.dataset.d;salesMode="day";renderSales()}});
 }
+
+// ---------- Pay later: customers who owe ----------
+function phoneDigits(p){return String(p||"").replace(/[^0-9]/g,"")}
+function waNumber(p){var d=phoneDigits(p);if(d.length===8)d="506"+d;return d}
+function allOwed(){var L=[];Object.keys(S.days).forEach(function(d){Object.keys(S.days[d]).forEach(function(k){var o=S.days[d][k];if(o.owed&&!o.owed.paid&&!o.voided)L.push(o)})});return L.sort(function(a,b){return a.ts-b.ts})}
+function owedDue(o){return Date.now()-(o.owed.reminded||o.owed.since||o.ts)>=3*864e5}
+function owedText(o){return totalText(o.lines,o.total,"later",o.currency,o.rate)}
+function waLink(o){
+  var d=new Date(o.ts),when=d.toLocaleDateString("es-CR",{day:"numeric",month:"long"});
+  var msg="¡Hola "+o.owed.name+"! Te saluda Café Jaguar ☕ Te recordamos que quedó pendiente "+owedText(o)+" de tu visita del "+when+". Podés pasar cuando gustés o pagar por SINPE. ¡Pura vida! 🐆\n\nHi "+o.owed.name+"! Friendly reminder from Café Jaguar: "+owedText(o)+" is still pending from your visit on "+d.toLocaleDateString("en-US",{month:"long",day:"numeric"})+". Stop by anytime. Thank you!";
+  return "https://wa.me/"+waNumber(o.owed.phone)+"?text="+encodeURIComponent(msg);
+}
+function saveOrderEdit(o){o.updatedAt=Date.now();(S.pending[o.day]=S.pending[o.day]||{})[o.id]=true;persist();scheduleSync()}
+function markReminded(o){o.owed.reminded=Date.now();o.owed.reminders=(o.owed.reminders||0)+1;saveOrderEdit(o)}
+function openOwedPay(o,after){
+  var st={k:"cash_crc"};
+  function draw(){modal('<h2>'+esc(o.owed.name)+' pays '+owedText(o)+'</h2><div class="sub">From '+prettyDay(o.day)+'. How are they paying now?</div>'+
+    '<div class="seg2 three" id="opk" style="flex-wrap:wrap">'+[["cash_crc","Cash ₡"],["cash_usd","Cash $"],["sinpe","SINPE"],["paypal","PayPal"]].map(function(k){return '<button data-k="'+k[0]+'" class="'+(st.k===k[0]?"on":"")+'">'+k[1]+'</button>'}).join("")+'</div>'+
+    '<div class="mrow"><button class="btn ghost" data-close>Cancel</button><button class="btn pri" id="opok">Mark paid</button></div>');
+    $("opk").onclick=function(e){var b=e.target.closest("[data-k]");if(b){st.k=b.dataset.k;draw()}};
+    $("opok").onclick=function(){var today=dayKey(new Date());o.method=st.k;o.currency=st.k==="cash_usd"?"USD":(o.currency==="USD"?"USD":"CRC");
+      if(st.k==="paypal"&&!o.fee){o.fee=Math.round(o.total*S.settings.paypalPct/100);o.total+=o.fee}
+      if(st.k==="cash_usd")o.received=Math.round(o.total/(o.rate||S.settings.rate)*100)/100;
+      o.owed.paid=true;o.owed.paidAt=Date.now();o.paidDay=today;saveOrderEdit(o);closeModal();toast(o.owed.name+" paid");if(after)after()}}
+  draw();
+}
+function owedCard(){
+  var L=allOwed();if(!L.length)return "";
+  var tot=L.reduce(function(a,o){return a+o.total},0);
+  return '<div class="card"><h3>Pay later · '+L.length+' owe '+crc(tot)+'</h3><p class="hint">Every 3 days the POS reminds you. Tap WhatsApp to send them a reminder, or Paid when they come back.</p><table>'+
+    L.map(function(o){var days=Math.floor((Date.now()-o.ts)/864e5);
+      return '<tr><td><b>'+esc(o.owed.name)+'</b><div style="font-size:12.5px;color:var(--muted)">'+esc(o.owed.phone)+' · '+(days?days+" day"+(days>1?"s":"")+" ago":"today")+(o.owed.reminded?" · reminded "+Math.floor((Date.now()-o.owed.reminded)/864e5)+"d ago":"")+'</div></td><td class="r">'+owedText(o)+'</td>'+
+        '<td class="r" style="white-space:nowrap"><a class="btn '+(owedDue(o)?"pri":"ghost")+'" style="padding:7px 12px;font-size:13px;text-decoration:none;display:inline-block" href="'+waLink(o)+'" target="_blank" rel="noopener" data-remind="'+o.day+'|'+o.id+'">WhatsApp</a> <button class="btn sec" style="padding:7px 12px;font-size:13px" data-owpay="'+o.day+'|'+o.id+'">Paid</button></td></tr>'}).join("")+'</table></div>';
+}
+function bindOwed(root,after){
+  Array.prototype.forEach.call(root.querySelectorAll("[data-remind]"),function(a){a.addEventListener("click",function(){var k=a.dataset.remind.split("|"),o=S.days[k[0]]&&S.days[k[0]][k[1]];if(o){markReminded(o);setTimeout(after,300)}})});
+  Array.prototype.forEach.call(root.querySelectorAll("[data-owpay]"),function(b){b.onclick=function(){var k=b.dataset.owpay.split("|"),o=S.days[k[0]]&&S.days[k[0]][k[1]];if(o)openOwedPay(o,after)}});
+}
+// Reminder pop-up: once a day, if someone is due (3 days since the sale or the last reminder).
+function maybeRemindOwed(){
+  var due=allOwed().filter(owedDue);if(!due.length)return;
+  if($("scrim").classList.contains("on")||S.cart.lines.length||document.hidden)return;
+  var today=dayKey(new Date());if(lsGet("owedAsked","")===today)return;lsSet("owedAsked",today);
+  function draw(){var L=allOwed().filter(owedDue);if(!L.length){closeModal();return}
+    modal('<h2>Reminder: pay later</h2><div class="sub">'+(L.length===1?"This customer hasn’t":"These customers haven’t")+' paid yet. Send a WhatsApp reminder?</div><table>'+
+      L.map(function(o){return '<tr><td><b>'+esc(o.owed.name)+'</b><div style="font-size:12.5px;color:var(--muted)">'+prettyDay(o.day).split(",").slice(0,2).join(",")+'</div></td><td class="r">'+owedText(o)+'</td><td class="r" style="white-space:nowrap"><a class="btn pri" style="padding:7px 12px;font-size:13px;text-decoration:none;display:inline-block" href="'+waLink(o)+'" target="_blank" rel="noopener" data-remind="'+o.day+'|'+o.id+'">WhatsApp</a> <button class="btn sec" style="padding:7px 12px;font-size:13px" data-owpay="'+o.day+'|'+o.id+'">Paid</button></td></tr>'}).join("")+'</table>'+
+      '<div class="mrow"><button class="btn ghost" data-close>Later</button></div>');
+    bindOwed($("modal"),draw)}
+  draw();
+}
+setTimeout(maybeRemindOwed,6000);
+setInterval(maybeRemindOwed,30*60*1000);
+document.addEventListener("visibilitychange",function(){if(!document.hidden)setTimeout(maybeRemindOwed,2500)});
 
 // ---------- Staff days: who worked, their pay and their share of the service ----------
 function workers(){return S.settings.workers||[]}
@@ -1672,7 +1734,8 @@ function drawerOpening(day){ // what was left in the drawer at the last count be
   return prev?{crc:S.drawer[prev].leftCrc||0,usd:S.drawer[prev].leftUsd||0,from:prev}:{crc:0,usd:0,from:null};
 }
 function drawerFlows(day){
-  var s=summarize(dayOrders(day)),outC=0,outU=0;
+  var paidHere=[];Object.keys(S.days).forEach(function(d){Object.keys(S.days[d]).forEach(function(k){var o=S.days[d][k];if((o.paidDay||o.day)===day)paidHere.push(o)})});
+  var s=summarize(paidHere),outC=0,outU=0;
   Object.keys(S.expenses).forEach(function(k){var e=S.expenses[k];if(e.deleted||!e.fromDrawer||e.date!==day)return;if(e.currency==="USD")outU+=e.amountOrig;else outC+=e.amount});
   return {salesCrc:s.cashCrcIn,changeCrc:s.crcChangeOut,salesUsd:Math.round(s.usdIn*100)/100,outCrc:outC,outUsd:outU};
 }

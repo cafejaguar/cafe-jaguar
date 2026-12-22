@@ -139,7 +139,7 @@ function writeDoc_(path, data, merge) {
 }
 
 // ---------- human-readable Sales tab ----------
-var METHOD_NAMES = { cash_crc: 'Cash ₡', cash_usd: 'Cash $', sinpe: 'SINPE', paypal: 'PayPal', card: 'Card' };
+var METHOD_NAMES = { cash_crc: 'Cash ₡', cash_usd: 'Cash $', sinpe: 'SINPE', paypal: 'PayPal', card: 'Card', later: 'Pay later' };
 
 function upsertSales_(orders) {
   var sh = ss_().getSheetByName(SHEET_NAME_SALES);
@@ -235,6 +235,7 @@ function dailyReport(force) {
   var dr = getDoc_('drawer/' + day), sh = getDoc_('shifts/' + day);
   var extra = { drawer: dr.exists && !dr.data.deleted ? dr.data : null, staff: payroll_(sh.exists ? sh.data : null, r.service, st) };
   extra.money = dayMoney_(day, r, extra.staff, st, orders);
+  extra.owed = owedList_();
   var pretty = Utilities.formatDate(new Date(), TZ, 'EEEE, MMMM d');
   GmailApp.sendEmail(REPORT_TO, (extra.drawer ? '' : 'Close the day · ') + 'Café Jaguar · ' + pretty + ' · Café ' + crc_(r.food) + (r.art.usd ? ' · Art ' + usd_(r.art.usd) : ''),
     textReport_(r, pretty, extra), { htmlBody: htmlReport_(r, last, pretty, extra), name: 'Café Jaguar POS' });
@@ -364,6 +365,25 @@ function summarize_(orders, voided, st) {
   return r;
 }
 
+// Customers who chose "Pay later" and haven't paid. Reminder due every 3 days.
+function owedList_() {
+  var L = [];
+  listDocs_('days').docs.forEach(function (d) { Object.keys(d.data.orders || {}).forEach(function (k) { var o = d.data.orders[k];
+    if (o && o.owed && !o.owed.paid && !o.voided) L.push(o); }); });
+  return L.sort(function (a, b) { return a.ts - b.ts; });
+}
+function owedHtml_(L, row) {
+  if (!L || !L.length) return '';
+  var now = Date.now();
+  return cardHtml_('Pay later · ' + L.length + ' owe', L.map(function (o) {
+    var due = now - (o.owed.reminded || o.owed.since || o.ts) >= 3 * 864e5, d = String(o.owed.phone || '').replace(/[^0-9]/g, '');
+    if (d.length === 8) d = '506' + d;
+    var amt = o.currency === 'USD' ? usd_(o.total / (o.rate || 400)) : crc_(o.total);
+    var msg = '¡Hola ' + o.owed.name + '! Te saluda Café Jaguar ☕ Te recordamos que quedó pendiente ' + amt + ' de tu visita del ' + Utilities.formatDate(new Date(o.ts), TZ, 'd/M') + '. Podés pasar cuando gustés o pagar por SINPE. ¡Pura vida!';
+    var link = '<a href="https://wa.me/' + d + '?text=' + encodeURIComponent(msg) + '" style="color:#39220a;font-weight:bold">' + (due ? 'Send reminder' : 'WhatsApp') + '</a>';
+    return row(esc_(o.owed.name) + ' · ' + Math.floor((now - o.ts) / 864e5) + 'd · ' + link + (due ? ' <span style="color:#a33">(due)</span>' : ''), amt);
+  }).join(''));
+}
 function resultHtml_(r, x, row) {
   var m = x.money; if (!m) return '';
   var staff = x.staff ? x.staff.total : 0;
@@ -448,7 +468,7 @@ function htmlReport_(r, last, pretty, x) {
   var sheet = 'https://docs.google.com/spreadsheets/d/' + PropertiesService.getScriptProperties().getProperty('SHEET_ID') + '/edit';
   return '<!DOCTYPE html><html><body style="margin:0;padding:0;background:#d6b994"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#d6b994"><tr><td align="center" style="padding:20px 10px">' +
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#e6d1ae;border:1px solid #b39470;border-radius:14px">' + head +
-    (r.n ? resultHtml_(r, x, row) + card('Café', money) + artHtml_(r, row) + drawerHtml_(x.drawer, row) + staffHtml_(x.staff, r.service, row) + card('By payment', pay) + card('Best sellers', tops) + (src ? card('How customers found you', src) : '') + card('Customers', extra)
+    (r.n ? resultHtml_(r, x, row) + owedHtml_(x.owed, row) + card('Café', money) + artHtml_(r, row) + drawerHtml_(x.drawer, row) + staffHtml_(x.staff, r.service, row) + card('By payment', pay) + card('Best sellers', tops) + (src ? card('How customers found you', src) : '') + card('Customers', extra)
       : '<tr><td align="center" style="padding:0 24px 24px;font-family:' + B + ';color:' + muted + '">No sales recorded today.</td></tr>') +
     '<tr><td align="center" style="padding:4px 24px 24px"><a href="' + sheet + '" style="display:inline-block;border:1.5px solid ' + esp + ';border-radius:999px;padding:10px 22px;font-family:' + B + ';font-weight:bold;font-size:14px;color:' + esp + ';text-decoration:none;background:#fbf4e6">Open the sales spreadsheet</a></td></tr>' +
     '</table></td></tr></table></body></html>';
