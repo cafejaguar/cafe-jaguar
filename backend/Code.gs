@@ -261,18 +261,18 @@ function foodCost_(orders) {
 
 function dayMoney_(day, r, staff, st, orders) {
   var rate = st.rate || 400, mk = day.slice(0, 7);
-  var exps = listDocs_('expenses').map(function (d) { return d.data; }).filter(function (e) { return e && !e.deleted && e.date; });
+  var exps = listDocs_('expenses').docs.map(function (d) { return d.data; }).filter(function (e) { return e && !e.deleted && e.date; });
   var today = exps.filter(function (e) { return !e.repeat && e.date === day; });
   var exToday = today.reduce(function (a, e) { return a + (e.amount || 0); }, 0);
   var monthExp = exps.filter(function (e) { var em = e.date.slice(0, 7); return e.repeat ? (em <= mk && (!e.endMonth || mk <= e.endMonth)) : em === mk; })
     .reduce(function (a, e) { return a + (e.amount || 0); }, 0);
   var mSales = 0, mArt = 0, mStaff = 0, days = 0;
   var svcByDay = {};
-  listDocs_('days').filter(function (d) { return d.id.slice(0, 7) === mk && d.id <= day; }).forEach(function (d) {
+  listDocs_('days').docs.filter(function (d) { return d.id.slice(0, 7) === mk && d.id <= day; }).forEach(function (d) {
     var L = Object.keys(d.data.orders || {}).map(function (k) { return d.data.orders[k]; }).filter(function (o) { return !o.voided; });
     if (!L.length) return; var x = summarize_(L, 0, st); mSales += x.food; mArt += x.art.mine; svcByDay[d.id] = x.service; days++;
   });
-  listDocs_('shifts').filter(function (d) { return d.id.slice(0, 7) === mk && d.id <= day; }).forEach(function (d) { mStaff += payroll_(d.data, svcByDay[d.id] || 0, st).total; });
+  listDocs_('shifts').docs.filter(function (d) { return d.id.slice(0, 7) === mk && d.id <= day; }).forEach(function (d) { mStaff += payroll_(d.data, svcByDay[d.id] || 0, st).total; });
   var dayResult = r.food + r.art.mine * rate - exToday - (staff ? staff.total : 0);
   return { exToday: exToday, todayList: today, food: foodCost_(orders), dayResult: dayResult,
     month: { sales: mSales, art: mArt * rate, exp: monthExp, staff: mStaff, left: mSales + mArt * rate - monthExp - mStaff, days: days } };
@@ -292,23 +292,23 @@ function sendMonthNow() { monthlyReport(Utilities.formatDate(new Date(), TZ, 'yy
 
 function monthlyReport(mk) {
   var st = settings_();
-  var days = listDocs_('days').filter(function (d) { return d.id.slice(0, 7) === mk; });
+  var days = listDocs_('days').docs.filter(function (d) { return d.id.slice(0, 7) === mk; });
   var orders = [], perDay = [];
   days.sort(function (a, b) { return a.id < b.id ? -1 : 1; }).forEach(function (d) {
     var L = Object.keys(d.data.orders || {}).map(function (k) { return d.data.orders[k]; }).filter(function (o) { return !o.voided; });
     if (L.length) { orders = orders.concat(L); perDay.push({ day: d.id, r: summarize_(L, 0, st) }); }
   });
   var r = summarize_(orders, 0, st);
-  var exps = listDocs_('expenses').map(function (d) { return d.data; }).filter(function (e) {
+  var exps = listDocs_('expenses').docs.map(function (d) { return d.data; }).filter(function (e) {
     if (!e || e.deleted || !e.date) return false; var em = e.date.slice(0, 7);
     return e.repeat ? (em <= mk && (!e.endMonth || mk <= e.endMonth)) : em === mk; });
   var exTotal = exps.reduce(function (a, e) { return a + (e.amount || 0); }, 0), exBy = {};
   exps.forEach(function (e) { exBy[e.cat] = (exBy[e.cat] || 0) + (e.amount || 0); });
-  var shifts = listDocs_('shifts').filter(function (d) { return d.id.slice(0, 7) === mk; });
+  var shifts = listDocs_('shifts').docs.filter(function (d) { return d.id.slice(0, 7) === mk; });
   var staff = {}, staffTot = 0;
   shifts.forEach(function (d) { var day = perDay.find(function (x) { return x.day === d.id; });
     payroll_(d.data, day ? day.r.service : 0, st).people.forEach(function (p) { var x = staff[p.name] = staff[p.name] || { days: 0, wage: 0, tips: 0 }; x.days++; x.wage += p.wage; x.tips += p.tips; staffTot += p.total; }); });
-  var drawers = listDocs_('drawer').filter(function (d) { return d.id.slice(0, 7) === mk && !d.data.deleted; });
+  var drawers = listDocs_('drawer').docs.filter(function (d) { return d.id.slice(0, 7) === mk && !d.data.deleted; });
   var short = drawers.reduce(function (a, d) { return a + (d.data.diffCrc || 0); }, 0);
   var rate = st.rate || 400, net = r.food + r.art.mine * rate - exTotal - staffTot;
   var p = mk.split('-'), title = Utilities.formatDate(new Date(+p[0], +p[1] - 1, 15), TZ, 'MMMM yyyy');
