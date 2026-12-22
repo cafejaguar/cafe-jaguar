@@ -475,7 +475,7 @@ function buildDefaultMenu(){
   });
   return {cats:cats,items:items,updatedAt:0};
 }
-var DEFAULT_SETTINGS={rate:400,servicePct:10,paypalPct:13,artPct:25,closeHour:17,staffSharePct:50,workers:[],loyalty:{r3:30,r7:50,r10:100,scope:"drink"},updatedAt:0};
+var DEFAULT_SETTINGS={rate:400,servicePct:10,paypalPct:13,artPct:25,closeHour:18.5,staffSharePct:50,workers:[],loyalty:{r3:30,r7:50,r10:100,scope:"drink"},updatedAt:0};
 var DRINK_CATS=["coffee","infusions","smoothies","pleasures","mocktails","refresh"];
 var DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 var METHODS={cash_crc:"Cash ₡",cash_usd:"Cash $",sinpe:"SINPE",paypal:"PayPal"};
@@ -1731,7 +1731,7 @@ function openDrawer(day){
 function maybeAskDrawer(force){
   var now=new Date(),today=dayKey(now),pr=payroll(today);
   if(!force){
-    if(now.getHours()<(+S.settings.closeHour||17))return;
+    if(now.getHours()+now.getMinutes()/60<(+S.settings.closeHour||18.5))return;
     if(S.drawer[today]&&(pr.answered||!workers().length)&&(!pr.people.length||pr.shareSet))return;
     if(!dayOrders(today).some(function(o){return !o.voided}))return;
     if($("scrim").classList.contains("on")||S.cart.lines.length||document.hidden)return;
@@ -1758,6 +1758,7 @@ function maybeAskDrawer(force){
 setInterval(maybeAskDrawer,5*60*1000);
 document.addEventListener("visibilitychange",function(){if(!document.hidden)setTimeout(maybeAskDrawer,1500)});
 setTimeout(maybeAskDrawer,4000);
+if(/[?&]close=1/.test(location.search)){setTimeout(function(){maybeAskDrawer(true);try{history.replaceState(null,"",location.pathname)}catch(e){}},2500)}
 function kpi(l,v,s){return '<div class="kpi"><div class="l">'+esc(l)+'</div><div class="v">'+v+'</div><div class="s">'+(s||"&nbsp;")+'</div></div>'}
 function openOrder(day,id){
   var o=S.days[day]&&S.days[day][id];if(!o)return;var d=new Date(o.ts);
@@ -2264,7 +2265,7 @@ function renderSettings(){
     '<div class="field"><label>PayPal surcharge %</label><input id="spp" type="number" value="'+st.paypalPct+'"></div>'+
     '<div class="field"><label>Your share of art sales % (the artist gets the rest)</label><input id="sart" type="number" value="'+artPct()+'"></div>'+
 
-    '<div class="field"><label>Ask to count the drawer from (hour, 24h)</label><input id="sclose" type="number" min="0" max="23" value="'+(st.closeHour!=null?st.closeHour:17)+'"></div>'+
+    '<div class="field"><label>Closing reminder time</label><input id="sclose" type="time" value="'+(function(h){h=h!=null?+h:18.5;return pad(Math.floor(h))+":"+pad(Math.round((h%1)*60))})(st.closeHour)+'"></div>'+
     '<h3 style="margin:18px 0 6px">Loyalty card rewards</h3>'+
     '<div style="display:flex;gap:8px"><div class="field" style="flex:1"><label>Bean 3 (% off)</label><input id="sl3" type="number" value="'+st.loyalty.r3+'"></div><div class="field" style="flex:1"><label>Bean 7 (% off)</label><input id="sl7" type="number" value="'+st.loyalty.r7+'"></div><div class="field" style="flex:1"><label>Bean 10 (% off)</label><input id="sl10" type="number" value="'+st.loyalty.r10+'"></div></div>'+
     '<div class="field"><label>Discount applies to</label><select id="slscope"><option value="drink"'+(st.loyalty.scope==="drink"?" selected":"")+'>One drink (the most expensive in the order)</option><option value="order"'+(st.loyalty.scope==="order"?" selected":"")+'>The whole order (not art or merch)</option></select></div>'+
@@ -2286,7 +2287,7 @@ function renderSettings(){
     var r=+$("srate").value,sv=+$("ssvc").value,pp=+$("spp").value;
     if(!(r>0)||sv<0||pp<0){toast("Check the numbers");return}
     var L={r3:Math.min(100,Math.max(0,+$("sl3").value||0)),r7:Math.min(100,Math.max(0,+$("sl7").value||0)),r10:Math.min(100,Math.max(0,+$("sl10").value||0)),scope:$("slscope").value};
-    var ap=+$("sart").value,ch=Math.round(+$("sclose").value);if(!(ap>=0&&ap<=100)||!(ch>=0&&ch<=23)){toast("Check the numbers");return}
+    var ap=+$("sart").value,tv=($("sclose").value||"18:30").split(":"),ch=Math.round(((+tv[0])+(+tv[1]||0)/60)*100)/100;if(!(ap>=0&&ap<=100)||!(ch>=0&&ch<24)){toast("Check the numbers");return}
     var ssp=S.settings.staffSharePct;
     S.settings={rate:r,servicePct:sv,paypalPct:pp,artPct:ap,closeHour:ch,staffSharePct:ssp,workers:S.settings.workers||[],loyalty:L,pinHash:S.settings.pinHash,pinSalt:S.settings.pinSalt,staff:S.settings.staff||[],updatedAt:Date.now()};lsSet("settings",S.settings);S.cfgPending.settings=true;persist();scheduleSync();renderCart();toast("Settings saved");
   };

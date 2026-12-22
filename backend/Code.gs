@@ -226,15 +226,56 @@ function dailyReport(force) {
   // On the last day of the month, also send the month summary.
   var tomorrow = Utilities.formatDate(new Date(Date.now() + 864e5), TZ, 'yyyy-MM-dd');
   if (tomorrow.slice(0, 7) !== day.slice(0, 7)) { try { monthlyReport(day.slice(0, 7)); } catch (e) { console.error(e); } }
+  var dow = Utilities.formatDate(new Date(), TZ, 'u'); // 1 = Monday … 7 = Sunday
+  if (dow === '2' && force !== true) return; // Tuesdays: closed, no report
   if (!orders.length && force !== true) return; // closed day: no email
   var r = summarize_(orders, all.length - orders.length, st);
   var wk = getDoc_('days/' + Utilities.formatDate(new Date(Date.now() - 7 * 864e5), TZ, 'yyyy-MM-dd'));
   var last = wk.exists ? summarize_(Object.keys(wk.data.orders || {}).map(function (k) { return wk.data.orders[k]; }).filter(function (o) { return !o.voided; }), 0, st) : null;
   var dr = getDoc_('drawer/' + day), sh = getDoc_('shifts/' + day);
   var extra = { drawer: dr.exists && !dr.data.deleted ? dr.data : null, staff: payroll_(sh.exists ? sh.data : null, r.service, st) };
+  extra.money = dayMoney_(day, r, extra.staff, st, orders);
   var pretty = Utilities.formatDate(new Date(), TZ, 'EEEE, MMMM d');
-  GmailApp.sendEmail(REPORT_TO, 'Café Jaguar · ' + pretty + ' · Café ' + crc_(r.food) + (r.art.usd ? ' · Art ' + usd_(r.art.usd) : ''),
+  GmailApp.sendEmail(REPORT_TO, (extra.drawer ? '' : 'Close the day · ') + 'Café Jaguar · ' + pretty + ' · Café ' + crc_(r.food) + (r.art.usd ? ' · Art ' + usd_(r.art.usd) : ''),
     textReport_(r, pretty, extra), { htmlBody: htmlReport_(r, last, pretty, extra), name: 'Café Jaguar POS' });
+}
+
+var POS_URL = 'https://cafejaguar.github.io/cafe-jaguar/';
+
+// Rough food cost of today's sales from the recipes in the POS (Costs › Margins).
+function foodCost_(orders) {
+  var m = getDoc_('config/menu'), ig = getDoc_('config/ingredients');
+  if (!m.exists || !ig.exists) return null;
+  var items = {}, ings = ig.data.items || {}, cost = 0, covered = 0, sales = 0;
+  (m.data.items || []).forEach(function (i) { items[i.id] = i; });
+  orders.forEach(function (o) { (o.lines || []).forEach(function (l) {
+    if (l.usd != null || l.cat === 'art') return;
+    var it = items[l.itemId], amt = l.price * l.qty; sales += amt;
+    if (!it || !(it.recipe || []).length) return;
+    var c = it.extraCost || 0, ok = true;
+    it.recipe.forEach(function (r) { var g = ings[r.ing]; if (!g || g.deleted || !(g.packPrice > 0) || !(g.packSize > 0)) ok = false; else c += g.packPrice / g.packSize * r.qty; });
+    if (ok) { cost += c * l.qty; covered += amt; }
+  }); });
+  return covered ? { cost: cost, covered: covered, sales: sales, margin: Math.round((1 - cost / covered) * 100) } : null;
+}
+
+function dayMoney_(day, r, staff, st, orders) {
+  var rate = st.rate || 400, mk = day.slice(0, 7);
+  var exps = listDocs_('expenses').map(function (d) { return d.data; }).filter(function (e) { return e && !e.deleted && e.date; });
+  var today = exps.filter(function (e) { return !e.repeat && e.date === day; });
+  var exToday = today.reduce(function (a, e) { return a + (e.amount || 0); }, 0);
+  var monthExp = exps.filter(function (e) { var em = e.date.slice(0, 7); return e.repeat ? (em <= mk && (!e.endMonth || mk <= e.endMonth)) : em === mk; })
+    .reduce(function (a, e) { return a + (e.amount || 0); }, 0);
+  var mSales = 0, mArt = 0, mStaff = 0, days = 0;
+  var svcByDay = {};
+  listDocs_('days').filter(function (d) { return d.id.slice(0, 7) === mk && d.id <= day; }).forEach(function (d) {
+    var L = Object.keys(d.data.orders || {}).map(function (k) { return d.data.orders[k]; }).filter(function (o) { return !o.voided; });
+    if (!L.length) return; var x = summarize_(L, 0, st); mSales += x.food; mArt += x.art.mine; svcByDay[d.id] = x.service; days++;
+  });
+  listDocs_('shifts').filter(function (d) { return d.id.slice(0, 7) === mk && d.id <= day; }).forEach(function (d) { mStaff += payroll_(d.data, svcByDay[d.id] || 0, st).total; });
+  var dayResult = r.food + r.art.mine * rate - exToday - (staff ? staff.total : 0);
+  return { exToday: exToday, todayList: today, food: foodCost_(orders), dayResult: dayResult,
+    month: { sales: mSales, art: mArt * rate, exp: monthExp, staff: mStaff, left: mSales + mArt * rate - monthExp - mStaff, days: days } };
 }
 
 function payroll_(sh, service, st) { // each person has their own % of the service, chosen at closing
@@ -244,6 +285,12 @@ function payroll_(sh, service, st) { // each person has their own % of the servi
     var tips = p.shareCrc != null ? Math.round(p.shareCrc) : Math.round((service || 0) * pct / 100);
     return { name: p.name, wage: p.wage || 0, pct: pct, tips: tips, total: (p.wage || 0) + tips }; });
   return { people: people, answered: !!(sh && sh.answered), total: people.reduce(function (a, p) { return a + p.total; }, 0) };
+}
+
+// Run once from the editor: the daily report goes out at 6:30pm (Costa Rica), every day but Tuesday.
+function setupReportTrigger() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'dailyReport') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('dailyReport').timeBased().atHour(18).nearMinute(30).everyDays(1).inTimezone(TZ).create();
 }
 
 function sendMonthNow() { monthlyReport(Utilities.formatDate(new Date(), TZ, 'yyyy-MM')); }
@@ -322,6 +369,19 @@ function summarize_(orders, voided, st) {
   return r;
 }
 
+function resultHtml_(r, x, row) {
+  var m = x.money; if (!m) return '';
+  var staff = x.staff ? x.staff.total : 0;
+  var btn = '<tr><td align="center" style="padding:0 24px 18px"><a href="' + POS_URL + '?close=1" style="display:inline-block;background:#39220a;border-radius:999px;padding:12px 26px;font-family:Helvetica,Arial,sans-serif;font-weight:bold;font-size:15px;color:#f3e6cd;text-decoration:none">' + (x.drawer ? 'Open today in the POS' : 'Close the day: count the drawer') + '</a></td></tr>';
+  var today = row('Café sales', crc_(r.food)) + (r.art.mine ? row('+ Your art share', usd_(r.art.mine)) : '') +
+    (m.exToday ? row('− Expenses today (' + m.todayList.length + ')', crc_(m.exToday)) : '') + (staff ? row('− Staff', crc_(staff)) : '') +
+    row('Today’s result', crc_(m.dayResult), true) +
+    (m.food ? row('Food cost of what sold (from your recipes)', crc_(m.food.cost)) + row('Margin on items with recipes', m.food.margin + '%') : '');
+  var mo = m.month;
+  var month = row('Café sales (' + mo.days + ' day' + (mo.days === 1 ? '' : 's') + ')', crc_(mo.sales)) + (mo.art ? row('+ Your art share', crc_(mo.art)) : '') +
+    row('− Expenses (incl. rent &amp; bills)', crc_(mo.exp)) + (mo.staff ? row('− Staff', crc_(mo.staff)) : '') + row('Left so far', crc_(mo.left), true);
+  return btn + cardHtml_('Today', today) + cardHtml_('This month so far', month);
+}
 function cardHtml_(title, body) { return '<tr><td style="padding:0 24px 18px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6ecd9;border:1px solid #c9ab82;border-radius:12px"><tr><td style="padding:14px 18px"><div style="font-family:Georgia,serif;font-size:17px;color:#39220a;padding-bottom:6px">' + title + '</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + body + '</table></td></tr></table></td></tr>'; }
 function artHtml_(r, row) {
   if (!r.art.n) return '';
@@ -340,7 +400,7 @@ function staffHtml_(p, service, row) {
   var tips = p.people.reduce(function (a, x) { return a + x.tips; }, 0);
   return cardHtml_('Staff', p.people.map(function (x) { return row(esc_(x.name) + ' · ' + crc_(x.wage) + ' + ' + crc_(x.tips) + ' service' + (x.pct != null ? ' (' + x.pct + '%)' : ''), crc_(x.total), true); }).join('') + row('Service you keep', crc_((service || 0) - tips)));
 }
-function crc_(n) { return '₡' + Math.round(n || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+function crc_(n) { n = Math.round(n || 0); return (n < 0 ? '−' : '') + '₡' + Math.abs(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 function usd_(n) { n = Math.round((n || 0) * 100) / 100; return '$' + (n % 1 ? n.toFixed(2) : String(n)); }
 var SOURCE_NAMES = { maps: 'Google Maps', passing: 'Walking or driving by', hotel: 'Hotel or host', instagram: 'Instagram', friend: 'A friend',
   rescue: 'Jaguar Rescue Center', whatsapp: 'WhatsApp group', event: 'An event', regular: 'Regular', other: 'Other' };
@@ -355,6 +415,7 @@ function textReport_(r, pretty, x) {
   var t = ['Café Jaguar · ' + pretty, '', 'Orders: ' + r.n + (r.voided ? ' (' + r.voided + ' voided)' : ''),
     'Food & drinks: ' + crc_(r.food)];
   if (r.art.n) t.push('Art: ' + usd_(r.art.usd) + ' (yours ' + usd_(r.art.mine) + ', artists ' + usd_(r.art.theirs) + ')');
+  if (x.money) t.push('Today’s result: ' + crc_(x.money.dayResult) + ' · Month so far: ' + crc_(x.money.month.left), 'Close the day: ' + POS_URL + '?close=1');
   if (x.drawer) t.push('Cash drawer: counted ' + crc_(x.drawer.countedCrc) + (x.drawer.countedUsd ? ' + ' + usd_(x.drawer.countedUsd) : '') + ', difference ' + crc_(x.drawer.diffCrc) + ', stays ' + crc_(x.drawer.leftCrc));
   else t.push('Cash drawer: not counted yet');
   (x.staff && x.staff.people || []).forEach(function (p) { t.push('Staff: ' + p.name + ' ' + crc_(p.total)); });
@@ -392,7 +453,7 @@ function htmlReport_(r, last, pretty, x) {
   var sheet = 'https://docs.google.com/spreadsheets/d/' + PropertiesService.getScriptProperties().getProperty('SHEET_ID') + '/edit';
   return '<!DOCTYPE html><html><body style="margin:0;padding:0;background:#d6b994"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#d6b994"><tr><td align="center" style="padding:20px 10px">' +
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#e6d1ae;border:1px solid #b39470;border-radius:14px">' + head +
-    (r.n ? card('Café', money) + artHtml_(r, row) + drawerHtml_(x.drawer, row) + staffHtml_(x.staff, r.service, row) + card('By payment', pay) + card('Best sellers', tops) + (src ? card('How customers found you', src) : '') + card('Customers', extra)
+    (r.n ? resultHtml_(r, x, row) + card('Café', money) + artHtml_(r, row) + drawerHtml_(x.drawer, row) + staffHtml_(x.staff, r.service, row) + card('By payment', pay) + card('Best sellers', tops) + (src ? card('How customers found you', src) : '') + card('Customers', extra)
       : '<tr><td align="center" style="padding:0 24px 24px;font-family:' + B + ';color:' + muted + '">No sales recorded today.</td></tr>') +
     '<tr><td align="center" style="padding:4px 24px 24px"><a href="' + sheet + '" style="display:inline-block;border:1.5px solid ' + esp + ';border-radius:999px;padding:10px 22px;font-family:' + B + ';font-weight:bold;font-size:14px;color:' + esp + ';text-decoration:none;background:#fbf4e6">Open the sales spreadsheet</a></td></tr>' +
     '</table></td></tr></table></body></html>';
