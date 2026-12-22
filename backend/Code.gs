@@ -239,7 +239,7 @@ function dailyReport(force) {
 
 function payroll_(sh, service, st) {
   var ids = sh && sh.people ? Object.keys(sh.people) : [];
-  var pct = sh && sh.sharePct != null ? sh.sharePct : (st.staffSharePct != null ? st.staffSharePct : 50);
+  var pct = sh && sh.sharePct != null ? sh.sharePct : 0; // chosen each day at closing
   var each = ids.length ? (service || 0) * pct / 100 / ids.length : 0;
   var people = ids.map(function (id) { var p = sh.people[id]; return { name: p.name, wage: p.wage || 0, tips: Math.round(each), total: (p.wage || 0) + Math.round(each) }; });
   return { people: people, answered: !!(sh && sh.answered), pct: pct, total: people.reduce(function (a, p) { return a + p.total; }, 0) };

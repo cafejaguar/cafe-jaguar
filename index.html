@@ -1605,7 +1605,7 @@ function workers(){return S.settings.workers||[]}
 function saveSettingsNow(){S.settings.updatedAt=Date.now();lsSet("settings",S.settings);S.cfgPending.settings=true;persist();scheduleSync()}
 function openWorker(id,done){
   var w=id?JSON.parse(JSON.stringify(workers().find(function(x){return x.id===id})||{})):{id:"w"+uid(),name:"",wage:16800};
-  modal('<h2>'+(id?"Edit employee":"Add employee")+'</h2><div class="sub">Paid by the day. On days they work they also get '+(S.settings.staffSharePct!=null?S.settings.staffSharePct:50)+'% of the service.</div>'+
+  modal('<h2>'+(id?"Edit employee":"Add employee")+'</h2><div class="sub">Paid by the day. At closing you choose how much of the service they get that day.</div>'+
     '<div class="field"><label>Name</label><input id="wkn" value="'+esc(w.name||"")+'" placeholder="e.g. María"></div>'+
     '<div class="field"><label>Pay per day (₡)</label><input id="wkw" type="text" inputmode="numeric" value="'+(w.wage||"")+'"></div>'+
     '<div class="mrow">'+(id?'<button class="btn danger" id="wkdel">Remove</button>':'')+'<button class="btn ghost" data-close>Cancel</button><button class="btn pri" id="wkok">Save</button></div>');
@@ -1618,16 +1618,23 @@ function shiftOf(day){return S.shifts[day]||{day:day,people:{},answered:false}}
 function setWorked(day,w,on){
   var sh=JSON.parse(JSON.stringify(shiftOf(day)));sh.people=sh.people||{};
   if(on)sh.people[w.id]={name:w.name,wage:w.wage};else delete sh.people[w.id];
-  sh.answered=true;sh.sharePct=S.settings.staffSharePct!=null?S.settings.staffSharePct:50;sh.updatedAt=Date.now();
+  sh.answered=true;sh.updatedAt=Date.now();
   S.shifts[day]=sh;S.shiftPending[day]=true;persist();scheduleSync();
+}
+function setShare(day,pct){var sh=JSON.parse(JSON.stringify(shiftOf(day)));sh.sharePct=pct;sh.answered=true;sh.updatedAt=Date.now();S.shifts[day]=sh;S.shiftPending[day]=true;persist();scheduleSync()}
+function shareChips(day){ // asked every day: how much of the service goes to the staff
+  var sh=shiftOf(day),cur=sh.sharePct;
+  return '<div class="wshare" data-day="'+day+'"><div style="font-size:13.5px;margin:10px 0 6px">How much of the '+S.settings.servicePct+'% service do they get today?</div><div class="wchips">'+
+    [0,25,50,75,100].map(function(v){return '<button class="xchip'+(cur===v?" on":"")+'" data-share="'+v+'">'+(cur===v?"✓ ":"")+(v?v+"%":"None")+'</button>'}).join("")+
+    (cur!=null&&[0,25,50,75,100].indexOf(cur)<0?'<button class="xchip on" data-share="other">✓ '+cur+'%</button>':'<button class="xchip" data-share="other">Other %</button>')+'</div></div>';
 }
 function markNobody(day){var sh=JSON.parse(JSON.stringify(shiftOf(day)));sh.people={};sh.answered=true;sh.updatedAt=Date.now();S.shifts[day]=sh;S.shiftPending[day]=true;persist();scheduleSync()}
 function payroll(day){ // the service share is split evenly between the employees who worked
   var sh=S.shifts[day],ids=sh?Object.keys(sh.people||{}):[],svc=summarize(dayOrders(day)).service;
-  var pct=sh&&sh.sharePct!=null?sh.sharePct:(S.settings.staffSharePct!=null?S.settings.staffSharePct:50);
-  var pool=ids.length?svc*pct/100:0,each=ids.length?pool/ids.length:0;
+  var pct=sh&&sh.sharePct!=null?sh.sharePct:null; // not chosen yet = nothing from the service
+  var pool=ids.length&&pct?svc*pct/100:0,each=ids.length?pool/ids.length:0;
   var people=ids.map(function(id){var p=sh.people[id];return {id:id,name:p.name,wage:p.wage||0,tips:Math.round(each),total:(p.wage||0)+Math.round(each)}});
-  return {people:people,wages:people.reduce(function(a,p){return a+p.wage},0),tips:Math.round(pool),total:people.reduce(function(a,p){return a+p.total},0),service:svc,pct:pct,answered:!!(sh&&sh.answered)};
+  return {people:people,wages:people.reduce(function(a,p){return a+p.wage},0),tips:Math.round(pool),total:people.reduce(function(a,p){return a+p.total},0),service:svc,pct:pct,shareSet:pct!=null,answered:!!(sh&&sh.answered)};
 }
 function staffChips(day){
   var sh=shiftOf(day),W=workers();
@@ -1635,14 +1642,16 @@ function staffChips(day){
     '<button class="xchip" data-wkadd="1">+ Add person</button></div>';
 }
 function bindStaffChips(root,after){
+  Array.prototype.forEach.call(root.querySelectorAll(".wshare"),function(box){box.onclick=function(e){var b=e.target.closest("[data-share]");if(!b)return;var day=box.dataset.day;
+    if(b.dataset.share==="other"){var v=prompt("What % of the service do they get today?","");if(v==null)return;v=Math.round(+String(v).replace("%",""));if(!(v>=0&&v<=100)){toast("Type a number from 0 to 100");return}setShare(day,v)}else setShare(day,+b.dataset.share);after()}});
   Array.prototype.forEach.call(root.querySelectorAll(".wchips"),function(box){box.onclick=function(e){var day=box.dataset.day;
     var b=e.target.closest("[data-wk]");if(b){var w=workers().find(function(x){return x.id===b.dataset.wk});if(w){setWorked(day,w,!((shiftOf(day).people||{})[w.id]));after()}return}
     if(e.target.closest("[data-wkadd]"))openWorker(null,function(w){if(w)setWorked(day,w,true);after()})}});
 }
 function staffCard(day){
   var pr=payroll(day),W=workers();
-  return '<div class="card"><h3>Staff</h3><p class="hint">Tap who worked'+(W.length?"":" (add your employee first)")+'. They get their daily pay plus '+pr.pct+'% of the service'+(pr.people.length>1?", split between them":"")+'.</p>'+staffChips(day)+
-    (pr.people.length?'<table style="margin-top:10px"><tr><th></th><th class="r">Day pay</th><th class="r">Service share</th><th class="r">To pay</th></tr>'+pr.people.map(function(p){return '<tr><td>'+esc(p.name)+'</td><td class="r">'+crc(p.wage)+'</td><td class="r">'+crc(p.tips)+'</td><td class="r"><b>'+crc(p.total)+'</b></td></tr>'}).join("")+
+  return '<div class="card"><h3>Staff</h3><p class="hint">Tap who worked'+(W.length?"":" (add your employee first)")+'. They get their daily pay, plus the share of the service you choose for the day'+(pr.people.length>1?", split between them":"")+'.</p>'+staffChips(day)+(pr.people.length?shareChips(day):"")+
+    (pr.people.length?'<table style="margin-top:10px"><tr><th></th><th class="r">Day pay</th><th class="r">Service '+(pr.shareSet?pr.pct+"%":"(choose)")+'</th><th class="r">To pay</th></tr>'+pr.people.map(function(p){return '<tr><td>'+esc(p.name)+'</td><td class="r">'+crc(p.wage)+'</td><td class="r">'+crc(p.tips)+'</td><td class="r"><b>'+crc(p.total)+'</b></td></tr>'}).join("")+
       '<tr><td colspan="3">Service you keep</td><td class="r">'+crc(pr.service-pr.tips)+'</td></tr></table>':(pr.answered?'<p class="hint" style="margin-top:8px">Nobody else worked this day. You keep all the service.</p>':''))+'</div>';
 }
 
@@ -1712,7 +1721,7 @@ function maybeAskDrawer(force){
   var now=new Date(),today=dayKey(now),pr=payroll(today);
   if(!force){
     if(now.getHours()<(+S.settings.closeHour||17))return;
-    if(S.drawer[today]&&(pr.answered||!workers().length))return;
+    if(S.drawer[today]&&(pr.answered||!workers().length)&&(!pr.people.length||pr.shareSet))return;
     if(!dayOrders(today).some(function(o){return !o.voided}))return;
     if($("scrim").classList.contains("on")||S.cart.lines.length||document.hidden)return;
     var last=+lsGet("drawerAsked",0)||0;if(Date.now()-last<60*60*1000)return;
@@ -1722,7 +1731,7 @@ function maybeAskDrawer(force){
     var f=drawerFlows(today),op=drawerOpening(today),p=payroll(today),dr=S.drawer[today];
     modal('<h2>Closing time</h2><div class="sub">Two quick things before you go.</div>'+
       '<h3 style="margin:4px 0 6px">1. Who worked today?</h3>'+staffChips(today)+
-      (p.people.length?'<p class="hint" style="font-size:13.5px;margin:8px 0 0">'+p.people.map(function(x){return esc(x.name)+": "+crc(x.wage)+" + "+crc(x.tips)+" service = <b>"+crc(x.total)+"</b>"}).join("<br>")+'</p>':
+      (p.people.length?shareChips(today)+'<p class="hint" style="font-size:13.5px;margin:8px 0 0">'+(p.shareSet?p.people.map(function(x){return esc(x.name)+": "+crc(x.wage)+" + "+crc(x.tips)+" service = <b>"+crc(x.total)+"</b>"}).join("<br>"):"Choose their share of the service ("+crc(p.service)+" today).")+'</p>':
         '<label class="check" style="margin-top:8px"><input type="checkbox" id="nobody"'+(p.answered?" checked":"")+'> Just me today</label>')+
       '<h3 style="margin:16px 0 6px">2. The cash drawer</h3>'+
       (dr?'<p class="hint">Counted. Stays in the drawer: <b>'+crc(dr.leftCrc)+'</b>'+(dr.leftUsd?' + <b>'+usd(dr.leftUsd)+'</b>':'')+'</p>':
@@ -2243,13 +2252,13 @@ function renderSettings(){
     '<div class="field"><label>Service charge %</label><input id="ssvc" type="number" value="'+st.servicePct+'"></div>'+
     '<div class="field"><label>PayPal surcharge %</label><input id="spp" type="number" value="'+st.paypalPct+'"></div>'+
     '<div class="field"><label>Your share of art sales % (the artist gets the rest)</label><input id="sart" type="number" value="'+artPct()+'"></div>'+
-    '<div class="field"><label>Staff share of the '+st.servicePct+'% service on days they work %</label><input id="sshare" type="number" value="'+(st.staffSharePct!=null?st.staffSharePct:50)+'"></div>'+
+
     '<div class="field"><label>Ask to count the drawer from (hour, 24h)</label><input id="sclose" type="number" min="0" max="23" value="'+(st.closeHour!=null?st.closeHour:17)+'"></div>'+
     '<h3 style="margin:18px 0 6px">Loyalty card rewards</h3>'+
     '<div style="display:flex;gap:8px"><div class="field" style="flex:1"><label>Bean 3 (% off)</label><input id="sl3" type="number" value="'+st.loyalty.r3+'"></div><div class="field" style="flex:1"><label>Bean 7 (% off)</label><input id="sl7" type="number" value="'+st.loyalty.r7+'"></div><div class="field" style="flex:1"><label>Bean 10 (% off)</label><input id="sl10" type="number" value="'+st.loyalty.r10+'"></div></div>'+
     '<div class="field"><label>Discount applies to</label><select id="slscope"><option value="drink"'+(st.loyalty.scope==="drink"?" selected":"")+'>One drink (the most expensive in the order)</option><option value="order"'+(st.loyalty.scope==="order"?" selected":"")+'>The whole order (not art or merch)</option></select></div>'+
     '<button class="btn pri" id="ssave" style="width:100%">Save settings</button></div>'+
-    '<div class="card" style="max-width:520px"><h3>Employees</h3><p class="hint">People you pay by the day. At closing the POS asks who worked, adds their daily pay and gives them their share of the service.</p>'+
+    '<div class="card" style="max-width:520px"><h3>Employees</h3><p class="hint">People you pay by the day. At closing the POS asks who worked and what share of the service they get that day.</p>'+
       ((st.workers||[]).length?'<table>'+st.workers.map(function(w){return '<tr><td><span style="font-family:var(--hand);font-size:19px">'+esc(w.name)+'</span></td><td class="r">'+crc(w.wage)+' a day</td><td style="text-align:right"><button class="linkbtn" data-editwk="'+w.id+'">Edit</button></td></tr>'}).join("")+'</table>':'')+
       '<div class="mrow"><button class="btn ghost" id="saddwk">+ Add employee</button></div></div>'+
     '<div class="card" style="max-width:520px"><h3>Owner PIN</h3><p class="hint">'+(hasPin()?"Sales, Customers, Costs, Insights, Menu and Settings need your PIN. They lock again after "+AUTO_LOCK_MIN+" minutes without use, or when you tap Lock.":"No PIN yet.")+'</p><div class="mrow"><button class="btn ghost" id="spin">'+(hasPin()?"Change PIN":"Create PIN")+'</button>'+(hasPin()?'<button class="btn ghost" id="slock">Lock now</button>':'')+'</div></div>'+
@@ -2267,7 +2276,7 @@ function renderSettings(){
     if(!(r>0)||sv<0||pp<0){toast("Check the numbers");return}
     var L={r3:Math.min(100,Math.max(0,+$("sl3").value||0)),r7:Math.min(100,Math.max(0,+$("sl7").value||0)),r10:Math.min(100,Math.max(0,+$("sl10").value||0)),scope:$("slscope").value};
     var ap=+$("sart").value,ch=Math.round(+$("sclose").value);if(!(ap>=0&&ap<=100)||!(ch>=0&&ch<=23)){toast("Check the numbers");return}
-    var ssp=+$("sshare").value;if(!(ssp>=0&&ssp<=100)){toast("Check the numbers");return}
+    var ssp=S.settings.staffSharePct;
     S.settings={rate:r,servicePct:sv,paypalPct:pp,artPct:ap,closeHour:ch,staffSharePct:ssp,workers:S.settings.workers||[],loyalty:L,pinHash:S.settings.pinHash,pinSalt:S.settings.pinSalt,staff:S.settings.staff||[],updatedAt:Date.now()};lsSet("settings",S.settings);S.cfgPending.settings=true;persist();scheduleSync();renderCart();toast("Settings saved");
   };
   $("saddwk").onclick=function(){openWorker(null,renderSettings)};
