@@ -299,8 +299,9 @@ function summarize_(orders, voided, st) {
     (o.lines || []).forEach(function (l) {
       if (l.usd != null || l.cat === 'art') {
         var u = l.usd != null ? l.usd * l.qty : l.price * l.qty / (o.rate || 400), pct = l.artPct != null ? l.artPct : artPct_(st), who = l.artist || 'No artist set';
-        pu += u; pc += l.price * l.qty; art.usd += u; art.n += l.qty; art.mine += u * pct / 100; art.theirs += u * (100 - pct) / 100;
-        var A = art.artists[who] = art.artists[who] || { usd: 0, n: 0, owed: 0 }; A.usd += u; A.n += l.qty; A.owed += u * (100 - pct) / 100;
+        var theirs = l.artistUsd != null ? l.artistUsd * l.qty : u * (100 - pct) / 100;
+        pu += u; pc += l.price * l.qty; art.usd += u; art.n += l.qty; art.mine += u - theirs; art.theirs += theirs;
+        var A = art.artists[who] = art.artists[who] || { usd: 0, n: 0, owed: 0 }; A.usd += u; A.n += l.qty; A.owed += theirs;
       }
       var k = l.name; r.items[k] = r.items[k] || { q: 0, crc: 0, usd: 0 };
       r.items[k].q += l.qty;
