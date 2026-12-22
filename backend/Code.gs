@@ -587,6 +587,8 @@ function guessCat_(e) {
 // Bills already entered as monthly expenses in the POS (internet, water): their invoices are not added again.
 var MONTHLY_BILLS = /fibra|igloo|maspura|purificatoria/i;
 
+function niceName_(v) { v = String(v || '').trim(); return /[a-z]/.test(v) ? v : v.toLowerCase().replace(/(^|\s)\S/g, function (c) { return c.toUpperCase(); }); }
+
 function addExpense_(e) {
   if (MONTHLY_BILLS.test(e.supplier || '')) return false;
   var id = 'xm' + String(e.key).replace(/[^A-Za-z0-9]/g, '').slice(-24);
@@ -597,7 +599,7 @@ function addExpense_(e) {
   var items = (e.lines || []).slice(0, 4).join(', ');
   var now = Date.now();
   writeDoc_('expenses/' + id, { id: id, date: e.date, cat: e.cat, currency: e.currency, amountOrig: e.amountOrig, amount: e.amount,
-    note: (e.supplier + (items ? ' · ' + items : '')).slice(0, 140), repeat: false, source: 'email', invoice: e.number || '', createdAt: now, updatedAt: now }, false);
+    vendor: niceName_(e.supplier), note: (items || e.supplier || '').slice(0, 140), repeat: false, source: 'email', invoice: e.number || '', createdAt: now, updatedAt: now }, false);
   e.id = id;
   return true;
 }

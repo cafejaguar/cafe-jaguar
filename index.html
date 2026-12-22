@@ -1922,6 +1922,15 @@ function renderProfit(){
 }
 
 // --- Expenses
+function expVendor(e){ // who the money went to
+  if(e.vendor)return e.vendor;
+  var n=String(e.note||"");if((e.source==="email"||e.source==="receipt")&&n.indexOf(" · ")>0)return n.split(" · ")[0];
+  return "";
+}
+function titleCase(v){return /[a-z]/.test(v)?v:v.toLowerCase().replace(/(^|\s)\S/g,function(c){return c.toUpperCase()})}
+function noteNoVendor(e){var n=String(e.note||""),v=expVendor(e);if(v&&n.indexOf(v+" · ")===0)return n.slice(v.length+3);return n}
+function knownVendors(){var a={};Object.keys(S.expenses).forEach(function(k){var v=expVendor(S.expenses[k]);if(v)a[titleCase(v)]=1});return Object.keys(a).sort()}
+function vendorList(){return '<datalist id="vendorlist">'+knownVendors().map(function(v){return '<option value="'+esc(v)+'">'}).join("")+'</datalist>'}
 function renderExpenses(){
   var exps=expensesInMonth(costMonth),total=exps.reduce(function(a,e){return a+e.amount},0);
   var today=dayKey(new Date()),def=today.slice(0,7)===costMonth?today:costMonth+"-01";
@@ -1930,16 +1939,20 @@ function renderExpenses(){
     '<div class="field" style="flex:2 1 200px"><label>Type</label><select id="xc">'+EXP_CATS.map(function(c){return '<option value="'+c[0]+'">'+c[1]+'</option>'}).join("")+'</select></div>'+
     '<div class="field" style="flex:1 1 130px"><label>Amount</label><input id="xa" type="text" inputmode="decimal" placeholder="e.g. 25.000"></div>'+
     '<div class="field" style="flex:0 0 110px"><label>Currency</label><select id="xcur"><option value="CRC">₡</option><option value="USD">$</option></select></div>'+
-    '<div class="field" style="flex:3 1 240px"><label>Note</label><input id="xn" placeholder="e.g. Coffee beans 5 kg, Finca X"></div></div>'+
+    '<div class="field" style="flex:2 1 200px"><label>Paid to (business)</label><input id="xv" list="vendorlist" placeholder="e.g. Super Cocles">'+vendorList()+'</div>'+
+    '<div class="field" style="flex:3 1 240px"><label>Note</label><input id="xn" placeholder="e.g. Coffee beans 5 kg"></div></div>'+
     '<div class="bar" style="margin:0;flex-wrap:wrap"><label class="check" style="margin:0"><input type="checkbox" id="xr"> Repeats every month (rent, internet…)</label><label class="check" style="margin:0"><input type="checkbox" id="xdr"> Paid with cash from the drawer</label><button class="btn pri" id="xadd" style="flex:none;margin-left:auto">Add expense</button></div></div>';
-  h+='<div class="card"><h3>'+monthName(costMonth)+' · '+crc(total)+'</h3><p class="hint">Tap an expense to edit or delete it.</p>'+(exps.length?'<table><tr><th>Date</th><th>Type</th><th>Note</th><th class="r">Amount</th></tr>'+exps.map(function(e){
-    return '<tr class="click" data-e="'+e.id+'"><td style="white-space:nowrap">'+(e.repeat?'<span class="tag">monthly</span>':e.date.slice(8)+" "+monthName(costMonth).split(" ")[0].slice(0,3))+'</td><td>'+esc(expCatName(e.cat))+'</td><td style="font-size:13px">'+(e.source==="email"?'<span class="tag">from email</span> ':"")+(e.fromDrawer?'<span class="tag">cash drawer</span> ':"")+esc(e.note||"")+(e.currency==="USD"?' <span style="color:var(--muted)">('+usd(e.amountOrig)+')</span>':'')+'</td><td class="r">'+crc(e.amount)+'</td></tr>'}).join("")+'</table>':'<div class="empty" style="padding:16px">No expenses this month yet.</div>')+'</div>';
+  h+='<div class="card"><h3>'+monthName(costMonth)+' · '+crc(total)+'</h3><p class="hint">Tap an expense to edit or delete it.</p>'+(exps.length?'<table><tr><th>Date</th><th>Paid to</th><th>Type</th><th>Note</th><th class="r">Amount</th></tr>'+exps.map(function(e){
+    return '<tr class="click" data-e="'+e.id+'"><td style="white-space:nowrap">'+(e.repeat?'<span class="tag">monthly</span>':e.date.slice(8)+" "+monthName(costMonth).split(" ")[0].slice(0,3))+'</td><td><b>'+esc(titleCase(expVendor(e))||"—")+'</b></td><td>'+esc(expCatName(e.cat))+'</td><td style="font-size:13px">'+(e.source==="email"?'<span class="tag">from email</span> ':"")+(e.fromDrawer?'<span class="tag">cash drawer</span> ':"")+esc(noteNoVendor(e))+(e.currency==="USD"?' <span style="color:var(--muted)">('+usd(e.amountOrig)+')</span>':'')+'</td><td class="r">'+crc(e.amount)+'</td></tr>'}).join("")+'</table>':'<div class="empty" style="padding:16px">No expenses this month yet.</div>')+'</div>';
+  if(exps.length){var byV={};exps.forEach(function(e){var v=titleCase(expVendor(e))||"No business set";var x=byV[v]=byV[v]||{n:0,t:0};x.n++;x.t+=e.amount});
+    var vs=Object.keys(byV).sort(function(a,b){return byV[b].t-byV[a].t});
+    h+='<div class="card"><h3>Where the money went</h3><p class="hint">'+monthName(costMonth)+', by business.</p><table>'+vs.map(function(v){return '<tr><td><b>'+esc(v)+'</b></td><td class="r">'+byV[v].n+' payment'+(byV[v].n>1?"s":"")+'</td><td class="r">'+crc(byV[v].t)+'</td></tr>'}).join("")+'</table></div>'}
   $("cbody").innerHTML=h;
   $("xadd").onclick=function(){
     var cur=$("xcur").value,v=parseAmount($("xa").value,cur==="USD");
     if(!(v>0)){toast("Enter an amount");return}
     var d=$("xd").value||def;
-    var e={id:"x"+uid(),date:d,cat:$("xc").value,currency:cur,amountOrig:v,amount:cur==="USD"?Math.round(v*S.settings.rate):Math.round(v),note:$("xn").value.trim(),repeat:$("xr").checked,fromDrawer:$("xdr").checked,createdAt:Date.now()};
+    var e={id:"x"+uid(),date:d,cat:$("xc").value,currency:cur,amountOrig:v,amount:cur==="USD"?Math.round(v*S.settings.rate):Math.round(v),note:$("xn").value.trim(),vendor:$("xv").value.trim(),repeat:$("xr").checked,fromDrawer:$("xdr").checked,createdAt:Date.now()};
     saveExpense(e);toast("Expense added");if(d.slice(0,7)!==costMonth)costMonth=d.slice(0,7);renderCosts();
   };
   Array.prototype.forEach.call(document.querySelectorAll("#cbody tr.click"),function(r){r.onclick=function(){openExpense(r.dataset.e)}});
@@ -1950,12 +1963,13 @@ function openExpense(id){
     '<div class="field"><label>Date</label><input id="ed" type="date" value="'+e.date+'"></div>'+
     '<div class="field"><label>Type</label><select id="ec">'+EXP_CATS.map(function(c){return '<option value="'+c[0]+'"'+(c[0]===e.cat?" selected":"")+'>'+c[1]+'</option>'}).join("")+'</select></div>'+
     '<div class="field"><label>Amount ('+(e.currency==="USD"?"$":"₡")+')</label><input id="ea" type="text" inputmode="decimal" value="'+e.amountOrig+'"></div>'+
-    '<div class="field"><label>Note</label><input id="en" value="'+esc(e.note||"")+'"></div>'+
+    '<div class="field"><label>Paid to (business)</label><input id="ev" list="vendorlist" value="'+esc(titleCase(expVendor(e)))+'">'+vendorList()+'</div>'+
+    '<div class="field"><label>Note</label><input id="en" value="'+esc(noteNoVendor(e))+'"></div>'+
     '<label class="check"><input type="checkbox" id="edr"'+(e.fromDrawer?" checked":"")+'> Paid with cash from the drawer</label>'+
     (e.repeat?'<label class="check"><input type="checkbox" id="estop"> Stop repeating after '+monthName(costMonth)+'</label>':'')+
     '<div class="mrow"><button class="btn danger" id="edel">Delete</button><button class="btn ghost" data-close>Cancel</button><button class="btn pri" id="eok">Save</button></div>');
   $("eok").onclick=function(){var v=parseAmount($("ea").value,e.currency==="USD");if(!(v>0)){toast("Enter an amount");return}
-    e.date=$("ed").value||e.date;e.cat=$("ec").value;e.amountOrig=v;e.amount=e.currency==="USD"?Math.round(v*S.settings.rate):Math.round(v);e.note=$("en").value.trim();e.fromDrawer=$("edr").checked;
+    e.date=$("ed").value||e.date;e.cat=$("ec").value;e.amountOrig=v;e.amount=e.currency==="USD"?Math.round(v*S.settings.rate):Math.round(v);e.vendor=$("ev").value.trim();e.note=$("en").value.trim();e.fromDrawer=$("edr").checked;
     if($("estop")&&$("estop").checked)e.endMonth=costMonth;
     saveExpense(e);closeModal();renderCosts();toast("Saved")};
   $("edel").onclick=function(){confirmBox("Delete this expense?",e.repeat?"It will disappear from every month, past ones included. To keep past months, use “Stop repeating” instead.":"This can’t be undone.","Delete",function(){e.deleted=true;saveExpense(e);renderCosts()})};
