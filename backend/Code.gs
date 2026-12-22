@@ -214,27 +214,94 @@ var TZ = 'America/Costa_Rica';
 
 function sendReportNow() { dailyReport(true); }
 
+function settings_() { var d = getDoc_('config/settings'); return d.exists ? d.data : {}; }
+function artPct_(st) { var v = +st.artPct; return v >= 0 && v <= 100 ? v : 25; }
+
 function dailyReport(force) {
   var day = Utilities.formatDate(new Date(), TZ, 'yyyy-MM-dd');
   var doc = getDoc_('days/' + day);
   var all = doc.exists ? Object.keys(doc.data.orders || {}).map(function (k) { return doc.data.orders[k]; }) : [];
   var orders = all.filter(function (o) { return !o.voided; });
+  var st = settings_();
+  // On the last day of the month, also send the month summary.
+  var tomorrow = Utilities.formatDate(new Date(Date.now() + 864e5), TZ, 'yyyy-MM-dd');
+  if (tomorrow.slice(0, 7) !== day.slice(0, 7)) { try { monthlyReport(day.slice(0, 7)); } catch (e) { console.error(e); } }
   if (!orders.length && force !== true) return; // closed day: no email
-  var r = summarize_(orders, all.length - orders.length);
+  var r = summarize_(orders, all.length - orders.length, st);
   var wk = getDoc_('days/' + Utilities.formatDate(new Date(Date.now() - 7 * 864e5), TZ, 'yyyy-MM-dd'));
-  var last = wk.exists ? summarize_(Object.keys(wk.data.orders || {}).map(function (k) { return wk.data.orders[k]; }).filter(function (o) { return !o.voided; }), 0) : null;
+  var last = wk.exists ? summarize_(Object.keys(wk.data.orders || {}).map(function (k) { return wk.data.orders[k]; }).filter(function (o) { return !o.voided; }), 0, st) : null;
+  var dr = getDoc_('drawer/' + day), sh = getDoc_('shifts/' + day);
+  var extra = { drawer: dr.exists && !dr.data.deleted ? dr.data : null, staff: payroll_(sh.exists ? sh.data : null, r.service, st) };
   var pretty = Utilities.formatDate(new Date(), TZ, 'EEEE, MMMM d');
-  GmailApp.sendEmail(REPORT_TO, 'Café Jaguar · ' + pretty + ' · ' + crc_(r.food) + (r.printsUsd ? ' + ' + usd_(r.printsUsd) : ''),
-    textReport_(r, pretty), { htmlBody: htmlReport_(r, last, pretty), name: 'Café Jaguar POS' });
+  GmailApp.sendEmail(REPORT_TO, 'Café Jaguar · ' + pretty + ' · Café ' + crc_(r.food) + (r.art.usd ? ' · Art ' + usd_(r.art.usd) : ''),
+    textReport_(r, pretty, extra), { htmlBody: htmlReport_(r, last, pretty, extra), name: 'Café Jaguar POS' });
 }
 
-function summarize_(orders, voided) {
-  var r = { n: orders.length, voided: voided, food: 0, printsUsd: 0, printsCrc: 0, total: 0, service: 0, discount: 0, fee: 0,
+function payroll_(sh, service, st) {
+  var ids = sh && sh.people ? Object.keys(sh.people) : [];
+  var pct = sh && sh.sharePct != null ? sh.sharePct : (st.staffSharePct != null ? st.staffSharePct : 50);
+  var each = ids.length ? (service || 0) * pct / 100 / ids.length : 0;
+  var people = ids.map(function (id) { var p = sh.people[id]; return { name: p.name, wage: p.wage || 0, tips: Math.round(each), total: (p.wage || 0) + Math.round(each) }; });
+  return { people: people, answered: !!(sh && sh.answered), pct: pct, total: people.reduce(function (a, p) { return a + p.total; }, 0) };
+}
+
+function sendMonthNow() { monthlyReport(Utilities.formatDate(new Date(), TZ, 'yyyy-MM')); }
+
+function monthlyReport(mk) {
+  var st = settings_();
+  var days = listDocs_('days').filter(function (d) { return d.id.slice(0, 7) === mk; });
+  var orders = [], perDay = [];
+  days.sort(function (a, b) { return a.id < b.id ? -1 : 1; }).forEach(function (d) {
+    var L = Object.keys(d.data.orders || {}).map(function (k) { return d.data.orders[k]; }).filter(function (o) { return !o.voided; });
+    if (L.length) { orders = orders.concat(L); perDay.push({ day: d.id, r: summarize_(L, 0, st) }); }
+  });
+  var r = summarize_(orders, 0, st);
+  var exps = listDocs_('expenses').map(function (d) { return d.data; }).filter(function (e) {
+    if (!e || e.deleted || !e.date) return false; var em = e.date.slice(0, 7);
+    return e.repeat ? (em <= mk && (!e.endMonth || mk <= e.endMonth)) : em === mk; });
+  var exTotal = exps.reduce(function (a, e) { return a + (e.amount || 0); }, 0), exBy = {};
+  exps.forEach(function (e) { exBy[e.cat] = (exBy[e.cat] || 0) + (e.amount || 0); });
+  var shifts = listDocs_('shifts').filter(function (d) { return d.id.slice(0, 7) === mk; });
+  var staff = {}, staffTot = 0;
+  shifts.forEach(function (d) { var day = perDay.find(function (x) { return x.day === d.id; });
+    payroll_(d.data, day ? day.r.service : 0, st).people.forEach(function (p) { var x = staff[p.name] = staff[p.name] || { days: 0, wage: 0, tips: 0 }; x.days++; x.wage += p.wage; x.tips += p.tips; staffTot += p.total; }); });
+  var drawers = listDocs_('drawer').filter(function (d) { return d.id.slice(0, 7) === mk && !d.data.deleted; });
+  var short = drawers.reduce(function (a, d) { return a + (d.data.diffCrc || 0); }, 0);
+  var rate = st.rate || 400, net = r.food + r.art.mine * rate - exTotal - staffTot;
+  var p = mk.split('-'), title = Utilities.formatDate(new Date(+p[0], +p[1] - 1, 15), TZ, 'MMMM yyyy');
+  var esp = '#39220a', ink = '#1b120a', muted = '#6f5840', B = 'Helvetica,Arial,sans-serif', S = 'Georgia,serif', M = "'Courier New',Courier,monospace";
+  function row(a, b, bold) { return '<tr><td style="padding:5px 0;font-family:' + B + ';font-size:14px;color:' + ink + (bold ? ';font-weight:bold' : '') + '">' + a + '</td><td align="right" style="padding:5px 0;font-family:' + M + ';font-size:14px;color:' + ink + ';font-weight:bold">' + b + '</td></tr>'; }
+  function card(t, body) { return '<tr><td style="padding:0 24px 18px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6ecd9;border:1px solid #c9ab82;border-radius:12px"><tr><td style="padding:14px 18px"><div style="font-family:' + S + ';font-size:17px;color:' + esp + ';padding-bottom:6px">' + t + '</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + body + '</table></td></tr></table></td></tr>'; }
+  var CAT = { ingredients: 'Ingredients', rent: 'Rent', utilities: 'Electricity, water & internet', staff: 'Staff', supplies: 'Cups, packaging & cleaning', equipment: 'Equipment & repairs', art: 'Art & merch', marketing: 'Marketing', fees: 'Bank & PayPal fees', taxes: 'Taxes & permits', other: 'Other' };
+  var html = '<!DOCTYPE html><html><body style="margin:0;padding:0;background:#d6b994"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#d6b994"><tr><td align="center" style="padding:20px 10px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#e6d1ae;border:1px solid #b39470;border-radius:14px">' +
+    '<tr><td align="center" style="padding:26px 24px 18px"><div style="font-family:' + S + ';font-size:12px;letter-spacing:3px;color:' + muted + '">MONTHLY REPORT</div><div style="font-family:' + S + ';font-size:26px;color:' + esp + ';padding-top:4px">Café Jaguar</div><div style="font-family:' + B + ';font-size:14px;color:' + muted + '">' + title + '</div>' +
+    '<div style="font-family:' + M + ';font-size:28px;font-weight:bold;color:' + ink + ';padding-top:14px">' + crc_(net) + '</div><div style="font-family:' + B + ';font-size:13px;color:' + muted + '">left after expenses and staff (before tax)</div></td></tr>' +
+    card('Café', row('Sales (food &amp; drinks)', crc_(r.food)) + row('Orders', String(r.n)) + row('Open days', String(perDay.length)) + (perDay.length ? row('Average per open day', crc_(r.food / perDay.length)) : '') + row('Service collected', crc_(r.service))) +
+    (r.art.n ? card('Art (kept apart)', row('Art sold · ' + r.art.n + ' piece' + (r.art.n > 1 ? 's' : ''), usd_(r.art.usd)) + row('Your ' + artPct_(st) + '%', usd_(r.art.mine), true) + row('For the artists', usd_(r.art.theirs)) +
+      Object.keys(r.art.artists).map(function (k) { return row('&nbsp;&nbsp;' + esc_(k), usd_(r.art.artists[k].owed)); }).join('')) : '') +
+    card('Costs', Object.keys(exBy).sort(function (a, b) { return exBy[b] - exBy[a]; }).map(function (k) { return row(CAT[k] || k, crc_(exBy[k])); }).join('') + row('Expenses total', crc_(exTotal), true) +
+      Object.keys(staff).map(function (n) { var x = staff[n]; return row(esc_(n) + ' · ' + x.days + ' day' + (x.days > 1 ? 's' : ''), crc_(x.wage + x.tips)); }).join('') + (staffTot ? row('Staff total', crc_(staffTot), true) : '')) +
+    card('Bottom line', row('Café sales', crc_(r.food)) + (r.art.n ? row('+ Your art share', crc_(r.art.mine * rate)) : '') + row('− Expenses', crc_(exTotal)) + (staffTot ? row('− Staff', crc_(staffTot)) : '') + row('Left', crc_(net), true) +
+      (drawers.length ? row('Cash drawer differences (' + drawers.length + ' counts)', (short > 0 ? '+' : '') + crc_(short)) : '')) +
+    '</table></td></tr></table></body></html>';
+  GmailApp.sendEmail(REPORT_TO, 'Café Jaguar · ' + title + ' · Café ' + crc_(r.food) + (r.art.usd ? ' · Art ' + usd_(r.art.usd) : '') + ' · left ' + crc_(net),
+    title + '\nCafé sales: ' + crc_(r.food) + '\nArt: ' + usd_(r.art.usd) + ' (yours ' + usd_(r.art.mine) + ')\nExpenses: ' + crc_(exTotal) + '\nStaff: ' + crc_(staffTot) + '\nLeft: ' + crc_(net),
+    { htmlBody: html, name: 'Café Jaguar POS' });
+}
+
+function summarize_(orders, voided, st) {
+  st = st || {};
+  var art = { usd: 0, n: 0, mine: 0, theirs: 0, artists: {} };
+  var r = { art: art, n: orders.length, voided: voided, food: 0, printsUsd: 0, printsCrc: 0, total: 0, service: 0, discount: 0, fee: 0,
     usdCash: 0, by: {}, items: {}, sources: {}, emails: 0, optIns: 0, hours: {} };
   orders.forEach(function (o) {
     var pu = 0, pc = 0;
     (o.lines || []).forEach(function (l) {
-      if (l.usd != null) { pu += l.usd * l.qty; pc += l.price * l.qty; }
+      if (l.usd != null || l.cat === 'art') {
+        var u = l.usd != null ? l.usd * l.qty : l.price * l.qty / (o.rate || 400), pct = l.artPct != null ? l.artPct : artPct_(st), who = l.artist || 'No artist set';
+        pu += u; pc += l.price * l.qty; art.usd += u; art.n += l.qty; art.mine += u * pct / 100; art.theirs += u * (100 - pct) / 100;
+        var A = art.artists[who] = art.artists[who] || { usd: 0, n: 0, owed: 0 }; A.usd += u; A.n += l.qty; A.owed += u * (100 - pct) / 100;
+      }
       var k = l.name; r.items[k] = r.items[k] || { q: 0, crc: 0, usd: 0 };
       r.items[k].q += l.qty;
       if (l.usd != null) r.items[k].usd += l.usd * l.qty; else r.items[k].crc += (l.price + (l.mods || []).reduce(function (a, m) { return a + m.price; }, 0)) * l.qty;
@@ -253,6 +320,24 @@ function summarize_(orders, voided) {
   return r;
 }
 
+function cardHtml_(title, body) { return '<tr><td style="padding:0 24px 18px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6ecd9;border:1px solid #c9ab82;border-radius:12px"><tr><td style="padding:14px 18px"><div style="font-family:Georgia,serif;font-size:17px;color:#39220a;padding-bottom:6px">' + title + '</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + body + '</table></td></tr></table></td></tr>'; }
+function artHtml_(r, row) {
+  if (!r.art.n) return '';
+  return cardHtml_('Art (kept apart)', row('Sold · ' + r.art.n + ' piece' + (r.art.n > 1 ? 's' : ''), usd_(r.art.usd)) + row('Yours', usd_(r.art.mine), true) + row('For the artists', usd_(r.art.theirs)) +
+    Object.keys(r.art.artists).map(function (k) { return row('&nbsp;&nbsp;' + esc_(k), usd_(r.art.artists[k].owed)); }).join(''));
+}
+function drawerHtml_(d, row) {
+  if (!d) return cardHtml_('Cash drawer', row('Not counted yet', 'Sales › Close the day'));
+  var diff = (d.diffCrc ? (d.diffCrc > 0 ? '+' : '') + crc_(d.diffCrc) : '') + (d.diffUsd ? ' ' + (d.diffUsd > 0 ? '+' : '−') + usd_(Math.abs(d.diffUsd)) : '');
+  return cardHtml_('Cash drawer', row('Started with', crc_(d.openCrc) + (d.openUsd ? ' + ' + usd_(d.openUsd) : '')) + row('Should be', crc_(d.expectedCrc) + (d.expectedUsd ? ' + ' + usd_(d.expectedUsd) : '')) +
+    row('Counted', crc_(d.countedCrc) + (d.countedUsd ? ' + ' + usd_(d.countedUsd) : '')) + row('Difference', diff || 'exact') +
+    ((d.takenCrc || d.takenUsd) ? row('Taken out', crc_(d.takenCrc) + (d.takenUsd ? ' + ' + usd_(d.takenUsd) : '')) : '') + row('Stays in the drawer', crc_(d.leftCrc) + (d.leftUsd ? ' + ' + usd_(d.leftUsd) : ''), true) + (d.note ? row(esc_(d.note), '') : ''));
+}
+function staffHtml_(p, service, row) {
+  if (!p || !p.people.length) return '';
+  var tips = p.people.reduce(function (a, x) { return a + x.tips; }, 0);
+  return cardHtml_('Staff', p.people.map(function (x) { return row(esc_(x.name) + ' · ' + crc_(x.wage) + ' + ' + crc_(x.tips) + ' service', crc_(x.total), true); }).join('') + row('Service you keep', crc_((service || 0) - tips)));
+}
 function crc_(n) { return '₡' + Math.round(n || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 function usd_(n) { n = Math.round((n || 0) * 100) / 100; return '$' + (n % 1 ? n.toFixed(2) : String(n)); }
 var SOURCE_NAMES = { maps: 'Google Maps', passing: 'Walking or driving by', hotel: 'Hotel or host', instagram: 'Instagram', friend: 'A friend',
@@ -263,10 +348,14 @@ function topItems_(r, n) {
     .sort(function (a, b) { return b.q - a.q; }).slice(0, n);
 }
 
-function textReport_(r, pretty) {
+function textReport_(r, pretty, x) {
+  x = x || {};
   var t = ['Café Jaguar · ' + pretty, '', 'Orders: ' + r.n + (r.voided ? ' (' + r.voided + ' voided)' : ''),
     'Food & drinks: ' + crc_(r.food)];
-  if (r.printsUsd) t.push('Art prints: ' + usd_(r.printsUsd));
+  if (r.art.n) t.push('Art: ' + usd_(r.art.usd) + ' (yours ' + usd_(r.art.mine) + ', artists ' + usd_(r.art.theirs) + ')');
+  if (x.drawer) t.push('Cash drawer: counted ' + crc_(x.drawer.countedCrc) + (x.drawer.countedUsd ? ' + ' + usd_(x.drawer.countedUsd) : '') + ', difference ' + crc_(x.drawer.diffCrc) + ', stays ' + crc_(x.drawer.leftCrc));
+  else t.push('Cash drawer: not counted yet');
+  (x.staff && x.staff.people || []).forEach(function (p) { t.push('Staff: ' + p.name + ' ' + crc_(p.total)); });
   t.push('Service collected: ' + crc_(r.service));
   if (r.discount) t.push('Discounts given: ' + crc_(r.discount));
   t.push('', 'By payment:');
@@ -276,7 +365,8 @@ function textReport_(r, pretty) {
   return t.join('\n');
 }
 
-function htmlReport_(r, last, pretty) {
+function htmlReport_(r, last, pretty, x) {
+  x = x || {};
   var esp = '#39220a', ink = '#1b120a', muted = '#6f5840', B = 'Helvetica,Arial,sans-serif', S = 'Georgia,serif', M = "'Courier New',Courier,monospace";
   function row(a, b, bold) { return '<tr><td style="padding:6px 0;font-family:' + B + ';font-size:14px;color:' + ink + (bold ? ';font-weight:bold' : '') + '">' + a + '</td><td align="right" style="padding:6px 0;font-family:' + M + ';font-size:14px;color:' + ink + ';font-weight:bold">' + b + '</td></tr>'; }
   function card(title, body) { return '<tr><td style="padding:0 24px 18px"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f6ecd9;border:1px solid #c9ab82;border-radius:12px"><tr><td style="padding:14px 18px"><div style="font-family:' + S + ';font-size:17px;color:' + esp + ';padding-bottom:6px">' + title + '</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0">' + body + '</table></td></tr></table></td></tr>'; }
@@ -290,7 +380,7 @@ function htmlReport_(r, last, pretty) {
     '<div style="font-family:' + B + ';font-size:14px;color:' + muted + ';padding-top:2px">' + pretty + '</div>' +
     '<div style="font-family:' + M + ';font-size:30px;font-weight:bold;color:' + ink + ';padding-top:16px">' + crc_(r.food) + (r.printsUsd ? ' + ' + usd_(r.printsUsd) : '') + '</div>' +
     '<div style="font-family:' + B + ';font-size:13px;color:' + muted + ';padding-top:2px">' + r.n + ' order' + (r.n === 1 ? '' : 's') + (r.n ? ' · average ' + crc_(r.food / r.n) : '') + '</div>' + vs + '</td></tr>';
-  var money = row('Food &amp; drinks', crc_(r.food)) + (r.printsUsd ? row('Art prints', usd_(r.printsUsd)) : '') + row('Service collected (10%)', crc_(r.service)) +
+  var money = row('Café · food &amp; drinks', crc_(r.food)) + row('Service collected (10%)', crc_(r.service)) +
     (r.discount ? row('Discounts given', '−' + crc_(r.discount)) : '') + (r.fee ? row('PayPal fees charged', crc_(r.fee)) : '') + (r.voided ? row('Voided orders', String(r.voided)) : '');
   var pay = Object.keys(r.by).map(function (k) { return row(k + ' · ' + r.by[k].n, crc_(r.by[k].crc)); }).join('') + (r.usdCash ? row('Dollars in the drawer', usd_(r.usdCash)) : '');
   var tops = topItems_(r, 6).map(function (i) { return row(i.q + '× ' + i.name, i.usd ? usd_(i.usd) : crc_(i.crc)); }).join('');
@@ -300,7 +390,7 @@ function htmlReport_(r, last, pretty) {
   var sheet = 'https://docs.google.com/spreadsheets/d/' + PropertiesService.getScriptProperties().getProperty('SHEET_ID') + '/edit';
   return '<!DOCTYPE html><html><body style="margin:0;padding:0;background:#d6b994"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#d6b994"><tr><td align="center" style="padding:20px 10px">' +
     '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#e6d1ae;border:1px solid #b39470;border-radius:14px">' + head +
-    (r.n ? card('Money', money) + card('By payment', pay) + card('Best sellers', tops) + (src ? card('How customers found you', src) : '') + card('Customers', extra)
+    (r.n ? card('Café', money) + artHtml_(r, row) + drawerHtml_(x.drawer, row) + staffHtml_(x.staff, r.service, row) + card('By payment', pay) + card('Best sellers', tops) + (src ? card('How customers found you', src) : '') + card('Customers', extra)
       : '<tr><td align="center" style="padding:0 24px 24px;font-family:' + B + ';color:' + muted + '">No sales recorded today.</td></tr>') +
     '<tr><td align="center" style="padding:4px 24px 24px"><a href="' + sheet + '" style="display:inline-block;border:1.5px solid ' + esp + ';border-radius:999px;padding:10px 22px;font-family:' + B + ';font-weight:bold;font-size:14px;color:' + esp + ';text-decoration:none;background:#fbf4e6">Open the sales spreadsheet</a></td></tr>' +
     '</table></td></tr></table></body></html>';
