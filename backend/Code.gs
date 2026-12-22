@@ -237,12 +237,13 @@ function dailyReport(force) {
     textReport_(r, pretty, extra), { htmlBody: htmlReport_(r, last, pretty, extra), name: 'Café Jaguar POS' });
 }
 
-function payroll_(sh, service, st) {
+function payroll_(sh, service, st) { // each person has their own % of the service, chosen at closing
   var ids = sh && sh.people ? Object.keys(sh.people) : [];
-  var pct = sh && sh.sharePct != null ? sh.sharePct : 0; // chosen each day at closing
-  var each = ids.length ? (service || 0) * pct / 100 / ids.length : 0;
-  var people = ids.map(function (id) { var p = sh.people[id]; return { name: p.name, wage: p.wage || 0, tips: Math.round(each), total: (p.wage || 0) + Math.round(each) }; });
-  return { people: people, answered: !!(sh && sh.answered), pct: pct, total: people.reduce(function (a, p) { return a + p.total; }, 0) };
+  var people = ids.map(function (id) { var p = sh.people[id];
+    var pct = p.shareCrc != null ? null : (p.sharePct != null ? p.sharePct : (sh.sharePct != null ? sh.sharePct / ids.length : 0));
+    var tips = p.shareCrc != null ? Math.round(p.shareCrc) : Math.round((service || 0) * pct / 100);
+    return { name: p.name, wage: p.wage || 0, pct: pct, tips: tips, total: (p.wage || 0) + tips }; });
+  return { people: people, answered: !!(sh && sh.answered), total: people.reduce(function (a, p) { return a + p.total; }, 0) };
 }
 
 function sendMonthNow() { monthlyReport(Utilities.formatDate(new Date(), TZ, 'yyyy-MM')); }
@@ -337,7 +338,7 @@ function drawerHtml_(d, row) {
 function staffHtml_(p, service, row) {
   if (!p || !p.people.length) return '';
   var tips = p.people.reduce(function (a, x) { return a + x.tips; }, 0);
-  return cardHtml_('Staff', p.people.map(function (x) { return row(esc_(x.name) + ' · ' + crc_(x.wage) + ' + ' + crc_(x.tips) + ' service', crc_(x.total), true); }).join('') + row('Service you keep', crc_((service || 0) - tips)));
+  return cardHtml_('Staff', p.people.map(function (x) { return row(esc_(x.name) + ' · ' + crc_(x.wage) + ' + ' + crc_(x.tips) + ' service' + (x.pct != null ? ' (' + x.pct + '%)' : ''), crc_(x.total), true); }).join('') + row('Service you keep', crc_((service || 0) - tips)));
 }
 function crc_(n) { return '₡' + Math.round(n || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
 function usd_(n) { n = Math.round((n || 0) * 100) / 100; return '$' + (n % 1 ? n.toFixed(2) : String(n)); }

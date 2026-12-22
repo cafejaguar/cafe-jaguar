@@ -1621,20 +1621,29 @@ function setWorked(day,w,on){
   sh.answered=true;sh.updatedAt=Date.now();
   S.shifts[day]=sh;S.shiftPending[day]=true;persist();scheduleSync();
 }
-function setShare(day,pct){var sh=JSON.parse(JSON.stringify(shiftOf(day)));sh.sharePct=pct;sh.answered=true;sh.updatedAt=Date.now();S.shifts[day]=sh;S.shiftPending[day]=true;persist();scheduleSync()}
-function shareChips(day){ // asked every day: how much of the service goes to the staff
-  var sh=shiftOf(day),cur=sh.sharePct;
-  return '<div class="wshare" data-day="'+day+'"><div style="font-size:13.5px;margin:10px 0 6px">How much of the '+S.settings.servicePct+'% service do they get today?</div><div class="wchips">'+
-    [0,25,50,75,100].map(function(v){return '<button class="xchip'+(cur===v?" on":"")+'" data-share="'+v+'">'+(cur===v?"✓ ":"")+(v?v+"%":"None")+'</button>'}).join("")+
-    (cur!=null&&[0,25,50,75,100].indexOf(cur)<0?'<button class="xchip on" data-share="other">✓ '+cur+'%</button>':'<button class="xchip" data-share="other">Other %</button>')+'</div></div>';
+function setShare(day,pid,pct,amount){var sh=JSON.parse(JSON.stringify(shiftOf(day)));if(!sh.people||!sh.people[pid])return;
+  if(amount!=null){sh.people[pid].shareCrc=amount;delete sh.people[pid].sharePct}else{sh.people[pid].sharePct=pct;delete sh.people[pid].shareCrc}delete sh.sharePct;sh.answered=true;sh.updatedAt=Date.now();S.shifts[day]=sh;S.shiftPending[day]=true;persist();scheduleSync()}
+function shareChips(day){ // asked every day, per person: how much of the service they get
+  var pr=payroll(day);if(!pr.people.length)return "";
+  return '<div class="wshare" data-day="'+day+'"><div style="font-size:13.5px;margin:10px 0 2px">How much of the '+S.settings.servicePct+'% service ('+crc(pr.service)+' today) does each person get? Pick a % or type an amount.</div>'+
+    pr.people.map(function(p){var cur=p.fixed?null:p.pct;
+      return '<div style="margin-top:8px"><div style="font-family:var(--hand);font-size:19px;margin-bottom:4px">'+esc(p.name)+'</div><div class="wchips">'+
+      [0,25,50,75,100].map(function(v){return '<button class="xchip'+(cur===v?" on":"")+'" data-pid="'+p.id+'" data-share="'+v+'">'+(cur===v?"✓ ":"")+(v?v+"%":"None")+'</button>'}).join("")+
+      (cur!=null&&[0,25,50,75,100].indexOf(cur)<0?'<button class="xchip on" data-pid="'+p.id+'" data-share="other">✓ '+cur+'%</button>':'<button class="xchip" data-pid="'+p.id+'" data-share="other">Other %</button>')+
+      '<button class="xchip'+(p.fixed?" on":"")+'" data-pid="'+p.id+'" data-share="crc">'+(p.fixed?"✓ "+crc(p.tips):"Amount ₡")+'</button></div></div>'}).join("")+
+    (pr.tips>pr.service?'<p class="hint" style="color:#a33;font-size:13px;margin-top:6px">That’s '+crc(pr.tips)+' in total, more than the '+crc(pr.service)+' service collected today.</p>':'')+'</div>';
 }
 function markNobody(day){var sh=JSON.parse(JSON.stringify(shiftOf(day)));sh.people={};sh.answered=true;sh.updatedAt=Date.now();S.shifts[day]=sh;S.shiftPending[day]=true;persist();scheduleSync()}
-function payroll(day){ // the service share is split evenly between the employees who worked
+function payroll(day){ // each person gets their own % of the day's service, chosen at closing
   var sh=S.shifts[day],ids=sh?Object.keys(sh.people||{}):[],svc=summarize(dayOrders(day)).service;
-  var pct=sh&&sh.sharePct!=null?sh.sharePct:null; // not chosen yet = nothing from the service
-  var pool=ids.length&&pct?svc*pct/100:0,each=ids.length?pool/ids.length:0;
-  var people=ids.map(function(id){var p=sh.people[id];return {id:id,name:p.name,wage:p.wage||0,tips:Math.round(each),total:(p.wage||0)+Math.round(each)}});
-  return {people:people,wages:people.reduce(function(a,p){return a+p.wage},0),tips:Math.round(pool),total:people.reduce(function(a,p){return a+p.total},0),service:svc,pct:pct,shareSet:pct!=null,answered:!!(sh&&sh.answered)};
+  var people=ids.map(function(id){var p=sh.people[id];
+    var fixed=p.shareCrc!=null; // a set amount in colones instead of a %
+    var pct=fixed?null:(p.sharePct!=null?p.sharePct:(sh.sharePct!=null?Math.round(sh.sharePct/ids.length*100)/100:null)); // older days had one % split evenly
+    var tips=fixed?Math.round(p.shareCrc):(pct?Math.round(svc*pct/100):0);
+    return {id:id,name:p.name,wage:p.wage||0,pct:pct,fixed:fixed,tips:tips,total:(p.wage||0)+tips}});
+  var sum=people.reduce(function(a,p){return a+(p.pct||0)},0);
+  return {people:people,wages:people.reduce(function(a,p){return a+p.wage},0),tips:people.reduce(function(a,p){return a+p.tips},0),total:people.reduce(function(a,p){return a+p.total},0),
+    service:svc,sumPct:sum,shareSet:people.every(function(p){return p.pct!=null||p.fixed}),answered:!!(sh&&sh.answered)};
 }
 function staffChips(day){
   var sh=shiftOf(day),W=workers();
@@ -1643,15 +1652,17 @@ function staffChips(day){
 }
 function bindStaffChips(root,after){
   Array.prototype.forEach.call(root.querySelectorAll(".wshare"),function(box){box.onclick=function(e){var b=e.target.closest("[data-share]");if(!b)return;var day=box.dataset.day;
-    if(b.dataset.share==="other"){var v=prompt("What % of the service do they get today?","");if(v==null)return;v=Math.round(+String(v).replace("%",""));if(!(v>=0&&v<=100)){toast("Type a number from 0 to 100");return}setShare(day,v)}else setShare(day,+b.dataset.share);after()}});
+    var pid=b.dataset.pid;
+    if(b.dataset.share==="crc"){var a=prompt("How many colones from the service does this person get today?","");if(a==null)return;a=Math.round(parseAmount(String(a).replace("₡",""),false)||0);if(!(a>=0)){toast("Type an amount in colones");return}setShare(day,pid,null,a);after();return}
+    if(b.dataset.share==="other"){var v=prompt("What % of the service does this person get today?","");if(v==null)return;v=Math.round(+String(v).replace("%",""));if(!(v>=0&&v<=100)){toast("Type a number from 0 to 100");return}setShare(day,pid,v)}else setShare(day,pid,+b.dataset.share);after()}});
   Array.prototype.forEach.call(root.querySelectorAll(".wchips"),function(box){box.onclick=function(e){var day=box.dataset.day;
     var b=e.target.closest("[data-wk]");if(b){var w=workers().find(function(x){return x.id===b.dataset.wk});if(w){setWorked(day,w,!((shiftOf(day).people||{})[w.id]));after()}return}
     if(e.target.closest("[data-wkadd]"))openWorker(null,function(w){if(w)setWorked(day,w,true);after()})}});
 }
 function staffCard(day){
   var pr=payroll(day),W=workers();
-  return '<div class="card"><h3>Staff</h3><p class="hint">Tap who worked'+(W.length?"":" (add your employee first)")+'. They get their daily pay, plus the share of the service you choose for the day'+(pr.people.length>1?", split between them":"")+'.</p>'+staffChips(day)+(pr.people.length?shareChips(day):"")+
-    (pr.people.length?'<table style="margin-top:10px"><tr><th></th><th class="r">Day pay</th><th class="r">Service '+(pr.shareSet?pr.pct+"%":"(choose)")+'</th><th class="r">To pay</th></tr>'+pr.people.map(function(p){return '<tr><td>'+esc(p.name)+'</td><td class="r">'+crc(p.wage)+'</td><td class="r">'+crc(p.tips)+'</td><td class="r"><b>'+crc(p.total)+'</b></td></tr>'}).join("")+
+  return '<div class="card"><h3>Staff</h3><p class="hint">Tap who worked'+(W.length?"":" (add your employee first)")+'. They get their daily pay, plus the share of the service you choose for each person that day.</p>'+staffChips(day)+(pr.people.length?shareChips(day):"")+
+    (pr.people.length?'<table style="margin-top:10px"><tr><th></th><th class="r">Day pay</th><th class="r">Service share</th><th class="r">To pay</th></tr>'+pr.people.map(function(p){return '<tr><td>'+esc(p.name)+'</td><td class="r">'+crc(p.wage)+'</td><td class="r">'+(p.fixed?crc(p.tips):p.pct==null?'<span style="color:var(--muted)">choose</span>':crc(p.tips)+' <span style="color:var(--muted);font-size:12px">('+p.pct+'%)</span>')+'</td><td class="r"><b>'+crc(p.total)+'</b></td></tr>'}).join("")+
       '<tr><td colspan="3">Service you keep</td><td class="r">'+crc(pr.service-pr.tips)+'</td></tr></table>':(pr.answered?'<p class="hint" style="margin-top:8px">Nobody else worked this day. You keep all the service.</p>':''))+'</div>';
 }
 
@@ -1731,7 +1742,7 @@ function maybeAskDrawer(force){
     var f=drawerFlows(today),op=drawerOpening(today),p=payroll(today),dr=S.drawer[today];
     modal('<h2>Closing time</h2><div class="sub">Two quick things before you go.</div>'+
       '<h3 style="margin:4px 0 6px">1. Who worked today?</h3>'+staffChips(today)+
-      (p.people.length?shareChips(today)+'<p class="hint" style="font-size:13.5px;margin:8px 0 0">'+(p.shareSet?p.people.map(function(x){return esc(x.name)+": "+crc(x.wage)+" + "+crc(x.tips)+" service = <b>"+crc(x.total)+"</b>"}).join("<br>"):"Choose their share of the service ("+crc(p.service)+" today).")+'</p>':
+      (p.people.length?shareChips(today)+'<p class="hint" style="font-size:13.5px;margin:8px 0 0">'+p.people.map(function(x){return esc(x.name)+": "+crc(x.wage)+(x.pct==null&&!x.fixed?" + <i>choose</i>":" + "+crc(x.tips)+" service")+" = <b>"+crc(x.total)+"</b>"}).join("<br>")+"<br><span style=\"color:var(--muted)\">Service today: "+crc(p.service)+"</span>"+'</p>':
         '<label class="check" style="margin-top:8px"><input type="checkbox" id="nobody"'+(p.answered?" checked":"")+'> Just me today</label>')+
       '<h3 style="margin:16px 0 6px">2. The cash drawer</h3>'+
       (dr?'<p class="hint">Counted. Stays in the drawer: <b>'+crc(dr.leftCrc)+'</b>'+(dr.leftUsd?' + <b>'+usd(dr.leftUsd)+'</b>':'')+'</p>':
