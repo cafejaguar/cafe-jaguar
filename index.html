@@ -314,6 +314,10 @@ header{padding-top:max(8px,env(safe-area-inset-top))}
 .tabpick{display:flex;justify-content:space-between;width:100%;padding:14px 16px;margin:8px 0;border-radius:14px;border:1.5px solid var(--espresso);background:#fbf4e6;font-family:var(--hand);font-size:21px}
 .tabpick span{font-family:var(--mono);font-size:15px}
 html,body{position:fixed;inset:0;width:100%;overflow:hidden;overscroll-behavior:none}
+/* iPhone status bar / Dynamic Island: always solid brown, even under pop-ups */
+html{background:var(--espresso)}
+body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area-inset-top);background:var(--espresso);z-index:200;pointer-events:none}
+.scrim{top:env(safe-area-inset-top)}
 .view{overflow:hidden}
 #v-register{overflow:hidden}
 </style>
