@@ -508,7 +508,11 @@ function guessCat_(e) {
   return 'other';
 }
 
+// Bills already entered as monthly expenses in the POS (internet, water): their invoices are not added again.
+var MONTHLY_BILLS = /fibra|igloo|maspura|purificatoria/i;
+
 function addExpense_(e) {
+  if (MONTHLY_BILLS.test(e.supplier || '')) return false;
   var id = 'xm' + String(e.key).replace(/[^A-Za-z0-9]/g, '').slice(-24);
   if (getDoc_('expenses/' + id).exists) return false;
   var settings = getDoc_('config/settings'), rate = e.rate || (settings.exists && settings.data.rate) || 400;
