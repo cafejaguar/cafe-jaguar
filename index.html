@@ -352,7 +352,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">+ Expense</button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 Lock</button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v31</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -2695,6 +2695,20 @@ renderCats();renderGrid();renderCart();
 initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
+// Version check: if a newer version is online, drop the saved copy and reload once.
+var APP_VERSION="31";
+function checkVersion(){
+  fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
+    if(!j||!j.v||j.v===APP_VERSION)return;
+    try{if(sessionStorage.getItem("cj_reloaded")===j.v)return;sessionStorage.setItem("cj_reloaded",j.v)}catch(e){}
+    var jobs=[];
+    if(window.caches)jobs.push(caches.keys().then(function(ks){return Promise.all(ks.map(function(k){return caches.delete(k)}))}));
+    if(navigator.serviceWorker)jobs.push(navigator.serviceWorker.getRegistrations().then(function(rs){return Promise.all(rs.map(function(r){return r.update().catch(function(){})}))}));
+    Promise.all(jobs).catch(function(){}).then(function(){location.reload()});
+  }).catch(function(){});
+}
+setTimeout(checkVersion,1500);
+document.addEventListener("visibilitychange",function(){if(!document.hidden)checkVersion()});
 </script>
 </body>
 </html>
