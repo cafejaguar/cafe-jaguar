@@ -352,7 +352,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">+ Expense</button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 Lock</button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v31</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v32</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -2014,7 +2014,7 @@ var BUY_GROUPS=[ // first match wins; Spanish and English names as they appear o
   ["Milk",/\bleche\b|\bmilk\b|lactosa/i],["Cream",/natilla|crema dulce|crema batida|whipping|nata\b/i],["Yogurt",/yogur/i],["Cheese",/queso|cheese|mozzarella|parmesan/i],["Butter",/mantequilla|butter/i],
   ["Eggs",/huevo|\beggs?\b/i],["Ice cream",/helado|ice cream/i],
   ["Avocado",/aguacate|avocado/i],["Tomato",/tomate|tomato/i],["Carrot",/zanahoria|carrot/i],["Mango",/mango/i],["Pineapple",/pi[ñn]a\b|pineapple/i],["Banana",/banano|banana|platano/i],
-  ["Passion fruit",/maracuy|passion/i],["Lemon & lime",/lim[oó]n|lime|lemon/i],["Strawberry",/fresa|strawberr/i],["Blueberry",/ar[aá]ndano|blueberr/i],["Papaya",/papaya/i],["Watermelon",/sand[ií]a/i],
+  ["Passion fruit",/maracuy|passion/i],["Orange",/naranja|orange/i],["Lemon & lime",/lim[oó]n|lime|lemon/i],["Strawberry",/fresa|strawberr/i],["Blueberry",/ar[aá]ndano|blueberr/i],["Papaya",/papaya/i],["Watermelon",/sand[ií]a/i],
   ["Coconut water (pipas)",/\bpipas?\b|agua de coco/i],["Coconut",/\bcoco\b|coconut/i],
   ["Onion",/cebolla|onion/i],["Cucumber",/pepino|cucumber/i],["Lettuce & greens",/lechuga|espinaca|arugula|r[uú]cula|kale|lettuce|spinach|mixed greens/i],["Cabbage",/repollo|cabbage/i],
   ["Beetroot",/remolacha|beet/i],["Pumpkin",/ayote|zapallo|calabaza|pumpkin/i],["Eggplant",/beren[jg]ena|eggplant/i],["Garlic",/\bajo\b|garlic/i],["Sweet pepper",/chile dulce|pimiento|bell pepper/i],["Potato",/\bpapas?\b|potato/i],
@@ -2696,7 +2696,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="31";
+var APP_VERSION="32";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
