@@ -334,6 +334,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
 .scrim{top:env(safe-area-inset-top)}
 .view{overflow:hidden}
 #v-register{overflow:hidden}
+.buyt small{display:block;font-weight:400;font-size:12.5px;color:var(--muted);margin-top:2px}@media(max-width:640px){.buyt>tbody>tr>th:nth-child(3),.buyt>tbody>tr>td:nth-child(3):not([colspan]){display:none}}
 </style>
 </head>
 <body>
@@ -1999,12 +2000,58 @@ function saveExpense(e){e.updatedAt=Date.now();S.expenses[e.id]=e;S.expPending[e
 
 function renderCosts(){
   var h='<h1>Costs</h1><p class="lede">What you spend, what each item costs to make, and what’s left over.</p>'+
-    '<div class="bar"><div class="seg" id="ctab">'+[["profit","Profit"],["expenses","Expenses"],["margins","Item margins"],["ingredients","Ingredients"]].map(function(t){return '<button data-t="'+t[0]+'" class="'+(costTab===t[0]?"on":"")+'">'+t[1]+'</button>'}).join("")+'</div>'+
-    ((costTab==="profit"||costTab==="expenses"||costTab==="margins")?'<div class="bar" style="margin:0"><button class="btn ghost" id="cmprev" style="padding:8px 12px">‹</button><span style="font-family:var(--hand);font-size:22px;min-width:150px;text-align:center">'+monthName(costMonth)+'</span><button class="btn ghost" id="cmnext" style="padding:8px 12px">›</button></div>':'')+'</div><div id="cbody"></div>';
+    '<div class="bar"><div class="seg" id="ctab">'+[["profit","Profit"],["expenses","Expenses"],["buys","Purchases"],["margins","Item margins"],["ingredients","Ingredients"]].map(function(t){return '<button data-t="'+t[0]+'" class="'+(costTab===t[0]?"on":"")+'">'+t[1]+'</button>'}).join("")+'</div>'+
+    ((costTab==="profit"||costTab==="expenses"||costTab==="margins"||costTab==="buys")?'<div class="bar" style="margin:0"><button class="btn ghost" id="cmprev" style="padding:8px 12px">‹</button><span style="font-family:var(--hand);font-size:22px;min-width:150px;text-align:center">'+monthName(costMonth)+'</span><button class="btn ghost" id="cmnext" style="padding:8px 12px">›</button></div>':'')+'</div><div id="cbody"></div>';
   $("costpage").innerHTML=h;
   $("ctab").onclick=function(e){var b=e.target.closest("button");if(b){costTab=b.dataset.t;renderCosts()}};
   if($("cmprev")){$("cmprev").onclick=function(){costMonth=shiftMonth(costMonth,-1);renderCosts()};$("cmnext").onclick=function(){costMonth=shiftMonth(costMonth,1);renderCosts()}}
-  ({profit:renderProfit,expenses:renderExpenses,margins:renderMargins,ingredients:renderIngredients})[costTab]();
+  ({profit:renderProfit,expenses:renderExpenses,buys:renderBuys,margins:renderMargins,ingredients:renderIngredients})[costTab]();
+}
+
+// --- What you buy: spending per ingredient, from the item lines on invoices and receipts
+var BUY_GROUPS=[ // first match wins; Spanish and English names as they appear on receipts
+  ["Condensed milk",/condensad/i],["Coconut milk",/leche de coco|coconut milk/i],["Oat milk",/avena.*(bebida|leche)|bebida.*avena|oatly|oat milk/i],["Almond milk",/(bebida|leche).*almendra|almond milk/i],
+  ["Milk",/\bleche\b|\bmilk\b|lactosa/i],["Cream",/natilla|crema dulce|crema batida|whipping|nata\b/i],["Yogurt",/yogur/i],["Cheese",/queso|cheese|mozzarella|parmesan/i],["Butter",/mantequilla|butter/i],
+  ["Eggs",/huevo|\beggs?\b/i],["Ice cream",/helado|ice cream/i],
+  ["Avocado",/aguacate|avocado/i],["Tomato",/tomate|tomato/i],["Carrot",/zanahoria|carrot/i],["Mango",/mango/i],["Pineapple",/pi[ñn]a\b|pineapple/i],["Banana",/banano|banana|platano/i],
+  ["Passion fruit",/maracuy|passion/i],["Lemon & lime",/lim[oó]n|lime|lemon/i],["Strawberry",/fresa|strawberr/i],["Blueberry",/ar[aá]ndano|blueberr/i],["Papaya",/papaya/i],["Watermelon",/sand[ií]a/i],
+  ["Coconut water (pipas)",/\bpipas?\b|agua de coco/i],["Coconut",/\bcoco\b|coconut/i],
+  ["Onion",/cebolla|onion/i],["Cucumber",/pepino|cucumber/i],["Lettuce & greens",/lechuga|espinaca|arugula|r[uú]cula|kale|lettuce|spinach|mixed greens/i],["Cabbage",/repollo|cabbage/i],
+  ["Beetroot",/remolacha|beet/i],["Pumpkin",/ayote|zapallo|calabaza|pumpkin/i],["Eggplant",/berenjena|eggplant/i],["Garlic",/\bajo\b|garlic/i],["Sweet pepper",/chile dulce|pimiento|bell pepper/i],["Potato",/\bpapas?\b|potato/i],
+  ["Herbs",/eneldo|romero|albahaca|culantro|cilantro|hierbabuena|\bmenta\b|tomillo|perejil|dill|rosemary|basil|mint\b|parsley|thyme/i],
+  ["Ham",/jam[oó]n|\bham\b/i],["Chicken",/pechuga|pollo|chicken/i],["Tuna",/at[uú]n|tuna/i],["Salmon",/salm[oó]n|salmon/i],["Beef",/res\b|carne|beef|roast/i],["Shrimp",/camar[oó]n|shrimp/i],
+  ["Bread & pastries",/\bpan\b|medialuna|focaccia|croissant|baguette|bread|masa madre|sourdough/i],["Flour",/harina|flour/i],["Sugar",/az[uú]car|sugar/i],["Oats",/avena|oats/i],["Quinoa",/quinoa/i],
+  ["Coffee",/caf[eé]\b|coffee|espresso/i],["Chocolate & cacao",/cacao|chocolate|cobertura|nibs/i],["Matcha",/matcha/i],["Tea",/\bt[eé]\b|tea\b|chai/i],
+  ["Olive oil",/oliva|olive/i],["Cooking oil",/aceite|\boil\b/i],["Bee pollen",/polen|pollen/i],["Honey",/\bmiel\b|honey/i],["Vanilla",/vainilla|vanilla/i],["Cinnamon",/canela|cinnamon/i],["Ginger",/jengibre|ginger/i],["Turmeric",/c[uú]rcuma|turmeric/i],
+  ["Spices",/nuez moscada|nutmeg|an[ií]s|clavo|cardamom|pimienta|pepper|paprika|comino|sal\b|salt\b/i],["Spirulina",/espirulina|spirulina/i],["Collagen",/col[aá]geno|collagen/i],
+  ["Nuts & seeds",/almendra|mara[ñn][oó]n|pistach|man[ií]\b|nuez|cashew|peanut|ch[ií]a|s[eé]samo|ajonjol|seeds?\b/i],["Jam & spreads",/mermelada|nutella|dulce de leche|jam\b/i],
+  ["Soda & tonic",/t[oó]nica|tonic|soda|club soda|ginger ale|ginebra/i],["Juice",/jugo|juice/i],["Water",/\bagua\b|water/i],
+  ["Napkins & disposables",/servillet|vaso|tapa|pajilla|popote|bolsa|papel|toalla|napkin|cup|lid|straw|bag|empaque|desechable|aluminio|film|plastic/i],["Cleaning",/jab[oó]n|cloro|desinfect|limpi|detergent|soap|bleach|esponja/i]
+];
+function buyGroup(name){var n=String(name||"");for(var i=0;i<BUY_GROUPS.length;i++)if(BUY_GROUPS[i][1].test(n))return BUY_GROUPS[i][0];return null}
+function buyLines(mk){ // every bought item of the month: itemized lines, or the whole expense when it has no lines
+  var out=[];
+  expensesInMonth(mk).forEach(function(e){if(e.repeat)return;
+    var rate=e.currency==="USD"&&e.amountOrig?e.amount/e.amountOrig:1,vendor=titleCase(expVendor(e))||"";
+    if(e.items&&e.items.length){e.items.forEach(function(it){out.push({name:it.name,group:buyGroup(it.name),qty:+it.qty||1,unit:it.unit||"",amt:Math.round((+it.total||0)*rate),vendor:vendor,date:e.date})})}
+    else if(e.cat==="ingredients"||e.cat==="supplies"){var nm=noteNoVendor(e)||vendor||expCatName(e.cat);out.push({name:nm,group:buyGroup(nm)||buyGroup(vendor),qty:1,unit:"",amt:e.amount,vendor:vendor,date:e.date,whole:true})}
+  });
+  return out;
+}
+var buyOpen=null;
+function renderBuys(){
+  var L=buyLines(costMonth),G={},tot=0;
+  L.forEach(function(x){var g=x.group||titleCase(String(x.name).replace(/\s+\d.*$/,"")).slice(0,28)||"Other";var r=G[g]=G[g]||{amt:0,n:0,lines:[],qty:{}};r.amt+=x.amt;r.n++;r.lines.push(x);if(x.unit&&!x.whole)r.qty[x.unit]=(r.qty[x.unit]||0)+x.qty;tot+=x.amt});
+  var names=Object.keys(G).sort(function(a,b){return G[b].amt-G[a].amt}),max=names.length?G[names[0]].amt:1,whole=L.filter(function(x){return x.whole}).length;
+  var h='<div class="card"><h3>What each ingredient cost you · '+monthName(costMonth)+'</h3><p class="hint">From the item lines on your supplier invoices and receipts. Tap a row to see every purchase. '+crc(tot)+' in total.</p>';
+  if(!names.length)h+='<div class="empty">No purchases this month yet.</div>';
+  else h+='<table class="buyt"><tr><th>Ingredient</th><th class="r">Spent</th><th style="width:30%"></th></tr>'+names.map(function(g){var r=G[g],q=Object.keys(r.qty).map(function(u){var v=Math.round(r.qty[u]*100)/100;return v+" "+(/kg|kilo/i.test(u)?"kg":/unid|und|^u$/i.test(u)?"pcs":u)}).join(", ");
+      var row='<tr class="click" data-g="'+esc(g)+'"><td><b>'+esc(g)+'</b><small>bought '+r.n+(r.n>1?' times':' time')+(q?' · '+esc(q):'')+'</small></td><td class="r" style="white-space:nowrap"><b>'+crc(r.amt)+'</b></td><td><div style="height:10px;border-radius:5px;background:var(--bean);opacity:.75;width:'+Math.max(2,Math.round(r.amt/max*100))+'%"></div></td></tr>';
+      if(buyOpen===g)row+='<tr><td colspan="3" style="background:rgba(92,58,30,.06)"><table style="font-size:13px">'+r.lines.sort(function(a,b){return a.date<b.date?1:-1}).map(function(x){return '<tr><td style="white-space:nowrap">'+x.date.slice(8)+'/'+x.date.slice(5,7)+'</td><td>'+esc(x.name)+(x.vendor?' <span style="color:var(--muted)">· '+esc(x.vendor)+'</span>':'')+'</td><td class="r">'+(x.whole?'':(Math.round(x.qty*100)/100)+(x.unit?' '+esc(x.unit):''))+'</td><td class="r">'+crc(x.amt)+'</td></tr>'}).join("")+'</table></td></tr>';
+      return row}).join("")+'</table>';
+  h+=(whole?'<p class="hint" style="margin-top:10px">'+whole+' purchase'+(whole>1?"s":"")+' had no item list (typed in or from a photo), so the whole amount is counted under one ingredient. Rent, bills and staff aren’t included here.</p>':'')+'</div>';
+  $("cbody").innerHTML=h;
+  Array.prototype.forEach.call(document.querySelectorAll(".buyt tr.click"),function(r){r.onclick=function(){buyOpen=buyOpen===r.dataset.g?null:r.dataset.g;renderBuys()}});
 }
 
 // --- Profit

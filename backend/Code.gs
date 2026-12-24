@@ -528,10 +528,29 @@ function parseEInvoice_(xml) {
   var cur = tagText_(resumen, 'CodigoMoneda') || 'CRC';
   var rate = parseFloat(tagText_(resumen, 'TipoCambio')) || 0;
   var lines = tagAll_(xml, 'Detalle').map(unxml_);
+  // Every line with its quantity and what was paid for it (tax included), for "Spending by item" in the POS.
+  var items = tagAll_(xml, 'LineaDetalle').map(function (ld) {
+    return { name: unxml_(tagText_(ld, 'Detalle')), qty: parseFloat(tagText_(ld, 'Cantidad')) || 1, unit: tagText_(ld, 'UnidadMedida') || '',
+      total: Math.round((parseFloat(tagText_(ld, 'MontoTotalLinea')) || parseFloat(tagText_(ld, 'MontoTotal')) || 0) * 100) / 100 };
+  }).filter(function (x) { return x.name; });
   var date = (tagText_(xml, 'FechaEmision') || '').slice(0, 10);
   return { key: tagText_(xml, 'Clave') || (tagText_(xml, 'NumeroConsecutivo') + total), supplier: unxml_(tagText_(emisor, 'NombreComercial') || tagText_(emisor, 'Nombre')) || 'Supplier',
     number: tagText_(xml, 'NumeroConsecutivo'), date: date, currency: cur === 'USD' ? 'USD' : 'CRC', amountOrig: Math.round(total * 100) / 100, rate: rate,
-    lines: lines, source: 'Electronic invoice' };
+    lines: lines, items: items, source: 'Electronic invoice' };
+}
+
+// Run once from the editor: adds the item lines to expenses that were read from invoices before items were kept.
+function backfillExpenseItems() {
+  var n = 0;
+  GmailApp.search('label:"' + EXP_DONE + '" has:attachment', 0, 200).forEach(function (th) {
+    th.getMessages().forEach(function (msg) {
+      invoicesFrom_(msg).forEach(function (e) {
+        var id = 'xm' + String(e.key).replace(/[^A-Za-z0-9]/g, '').slice(-24), d = getDoc_('expenses/' + id);
+        if (d.exists && !(d.data.items && d.data.items.length) && e.items.length) { writeDoc_('expenses/' + id, { items: e.items, updatedAt: Date.now() }, true); n++; }
+      });
+    });
+  });
+  console.log('Expenses given their items: ' + n);
 }
 
 function invoicesFrom_(msg) {
@@ -600,7 +619,7 @@ function addExpense_(e) {
   var items = (e.lines || []).slice(0, 4).join(', ');
   var now = Date.now();
   writeDoc_('expenses/' + id, { id: id, date: e.date, cat: e.cat, currency: e.currency, amountOrig: e.amountOrig, amount: e.amount,
-    vendor: niceName_(e.supplier), note: (items || e.supplier || '').slice(0, 140), repeat: false, source: 'email', invoice: e.number || '', createdAt: now, updatedAt: now }, false);
+    vendor: niceName_(e.supplier), note: (items || e.supplier || '').slice(0, 140), items: e.items || [], repeat: false, source: 'email', invoice: e.number || '', createdAt: now, updatedAt: now }, false);
   e.id = id;
   return true;
 }
