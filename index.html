@@ -2017,16 +2017,16 @@ var BUY_GROUPS=[ // first match wins; Spanish and English names as they appear o
   ["Passion fruit",/maracuy|passion/i],["Lemon & lime",/lim[oó]n|lime|lemon/i],["Strawberry",/fresa|strawberr/i],["Blueberry",/ar[aá]ndano|blueberr/i],["Papaya",/papaya/i],["Watermelon",/sand[ií]a/i],
   ["Coconut water (pipas)",/\bpipas?\b|agua de coco/i],["Coconut",/\bcoco\b|coconut/i],
   ["Onion",/cebolla|onion/i],["Cucumber",/pepino|cucumber/i],["Lettuce & greens",/lechuga|espinaca|arugula|r[uú]cula|kale|lettuce|spinach|mixed greens/i],["Cabbage",/repollo|cabbage/i],
-  ["Beetroot",/remolacha|beet/i],["Pumpkin",/ayote|zapallo|calabaza|pumpkin/i],["Eggplant",/berenjena|eggplant/i],["Garlic",/\bajo\b|garlic/i],["Sweet pepper",/chile dulce|pimiento|bell pepper/i],["Potato",/\bpapas?\b|potato/i],
-  ["Herbs",/eneldo|romero|albahaca|culantro|cilantro|hierbabuena|\bmenta\b|tomillo|perejil|dill|rosemary|basil|mint\b|parsley|thyme/i],
+  ["Beetroot",/remolacha|beet/i],["Pumpkin",/ayote|zapallo|calabaza|pumpkin/i],["Eggplant",/beren[jg]ena|eggplant/i],["Garlic",/\bajo\b|garlic/i],["Sweet pepper",/chile dulce|pimiento|bell pepper/i],["Potato",/\bpapas?\b|potato/i],
+  ["Herbs",/eneldo|romero|albahaca|culantro|cilantro|hierba ?buena|\bmenta\b|tomillo|perejil|dill|rosemary|basil|mint\b|parsley|thyme/i],
   ["Ham",/jam[oó]n|\bham\b/i],["Chicken",/pechuga|pollo|chicken/i],["Tuna",/at[uú]n|tuna/i],["Salmon",/salm[oó]n|salmon/i],["Beef",/res\b|carne|beef|roast/i],["Shrimp",/camar[oó]n|shrimp/i],
   ["Bread & pastries",/\bpan\b|medialuna|focaccia|croissant|baguette|bread|masa madre|sourdough/i],["Flour",/harina|flour/i],["Sugar",/az[uú]car|sugar/i],["Oats",/avena|oats/i],["Quinoa",/quinoa/i],
   ["Coffee",/caf[eé]\b|coffee|espresso/i],["Chocolate & cacao",/cacao|chocolate|cobertura|nibs/i],["Matcha",/matcha/i],["Tea",/\bt[eé]\b|tea\b|chai/i],
   ["Olive oil",/oliva|olive/i],["Cooking oil",/aceite|\boil\b/i],["Bee pollen",/polen|pollen/i],["Honey",/\bmiel\b|honey/i],["Vanilla",/vainilla|vanilla/i],["Cinnamon",/canela|cinnamon/i],["Ginger",/jengibre|ginger/i],["Turmeric",/c[uú]rcuma|turmeric/i],
-  ["Spices",/nuez moscada|nutmeg|an[ií]s|clavo|cardamom|pimienta|pepper|paprika|comino|sal\b|salt\b/i],["Spirulina",/espirulina|spirulina/i],["Collagen",/col[aá]geno|collagen/i],
+  ["Sauces",/salsa|soya|soy sauce|mostaza|mayonesa|ketchup|vinagre|vinegar|tahini|sriracha/i],["Spices",/saz[oó]n|nuez moscada|nutmeg|an[ií]s|clavo|cardamom|pimienta|pepper|paprika|comino|sal\b|salt\b/i],["Spirulina",/espirulina|spirulina/i],["Collagen",/col[aá]geno|collagen/i],
   ["Nuts & seeds",/almendra|mara[ñn][oó]n|pistach|man[ií]\b|nuez|cashew|peanut|ch[ií]a|s[eé]samo|ajonjol|seeds?\b/i],["Jam & spreads",/mermelada|nutella|dulce de leche|jam\b/i],
-  ["Soda & tonic",/t[oó]nica|tonic|soda|club soda|ginger ale|ginebra/i],["Juice",/jugo|juice/i],["Water",/\bagua\b|water/i],
-  ["Napkins & disposables",/servillet|vaso|tapa|pajilla|popote|bolsa|papel|toalla|napkin|cup|lid|straw|bag|empaque|desechable|aluminio|film|plastic/i],["Cleaning",/jab[oó]n|cloro|desinfect|limpi|detergent|soap|bleach|esponja/i]
+  ["Soda & tonic",/t[oó]nica|tonic|soda|club soda|ginger ale|ginebra/i],["Juice",/jugo|juice/i],["Water",/\bagua\b|water/i],["Ice",/hielo|\bice\b/i],["Cooking gas",/cilindro|\bgas\b/i],
+  ["Napkins & disposables",/servillet|vaso|tapa|pajilla|popote|bolsa|papel|toalla|napkin|cup|lid|straw|bag|empaque|desechable|aluminio|film|plastic/i],["Cleaning",/brasso|bactex|alcohol|fibra|mecha|escoba|guante|jab[oó]n|cloro|desinfect|limpi|detergent|soap|bleach|esponja/i]
 ];
 function buyGroup(name){var n=String(name||"");for(var i=0;i<BUY_GROUPS.length;i++)if(BUY_GROUPS[i][1].test(n))return BUY_GROUPS[i][0];return null}
 function buyLines(mk){ // every bought item of the month: itemized lines, or the whole expense when it has no lines
