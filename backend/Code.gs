@@ -570,6 +570,7 @@ function toNumber_(s, cur) {
 
 var EXP_RULES = [
   ['ingredients', /\b(super|supermercado|mini ?super|abastecedor|pulper|verduler|frutas)/i],
+  ['ingredients', /\b(excelon|oatly|avena|bebida de almendra|distribuidora de alimentos)/i],
   ['utilities', /\b(fibra|ICE|kolbi|k\u00f6lbi|CNFL|AyA|acueducto|JASEC|electricidad|liberty|telecable|cabletica|claro|movistar|internet|agua)\b/i],
   ['marketing', /\b(facebook|meta platforms|instagram|google ads|publicidad|imprenta)\b/i],
   ['equipment', /\b(ferreter|EPA|herramienta|reparaci|mantenimiento|repuesto)/i],

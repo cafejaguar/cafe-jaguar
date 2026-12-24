@@ -125,6 +125,20 @@ main{flex:1;min-height:0;position:relative}
 .xchip span{font-weight:500;font-size:12.5px;margin-left:4px;opacity:.8}
 .xchip.on{background:var(--espresso);color:var(--cream);border-color:var(--espresso)}
 .wchips{display:flex;flex-wrap:wrap;gap:7px}
+.pv{--inc:#2a6fa0;--cost:#c0562a;position:relative}
+.pv svg{display:block;width:100%;height:auto;overflow:visible}
+.pv .grid{stroke:rgba(58,34,11,.16);stroke-width:1}
+.pv .zero{stroke:rgba(58,34,11,.55);stroke-width:1}
+.pv .ax{font:11px Manrope,sans-serif;fill:var(--muted)}
+.pv .hit{fill:transparent;cursor:pointer}
+.pv .hit:hover,.pv .hit.on{fill:rgba(58,34,11,.06)}
+.pv .ptip{position:absolute;pointer-events:none;background:#fbf4e6;color:var(--ink);opacity:1;border:1.5px solid var(--espresso);border-radius:10px;padding:8px 10px;font-size:12.5px;line-height:1.45;box-shadow:0 6px 18px rgba(27,18,10,.18);min-width:190px;display:none;z-index:3}
+.pv .ptip b{font-family:var(--hand);font-weight:400;font-size:17px}
+.pv .ptip .pr{display:flex;justify-content:space-between;gap:12px}
+.pv .lg{display:flex;gap:16px;flex-wrap:wrap;font-size:13px;margin:2px 0 8px}
+.pv .lg span{display:inline-flex;align-items:center;gap:6px}
+.pv .lg i{width:12px;height:12px;border-radius:3px;display:inline-block}
+.pv .lg i.ln{height:0;border-top:2px dashed var(--ink);border-radius:0;width:16px}
 @media (max-width:820px){
   .xbar{position:absolute;left:0;right:0;bottom:calc(70px + env(safe-area-inset-bottom));z-index:3;border-radius:16px 16px 0 0;border:1.5px solid var(--espresso);border-bottom:0}
   .menu.hasx .grid{padding-bottom:calc(210px + env(safe-area-inset-bottom))}
@@ -1557,8 +1571,9 @@ function artCard(a,title){
 }
 function renderSales(){
   var today=dayKey(new Date());
-  var seg='<div class="seg" id="smode"><button data-m="day" class="'+(salesMode==="day"?"on":"")+'">Day</button><button data-m="month" class="'+(salesMode==="month"?"on":"")+'">Month</button></div>';
+  var seg='<div class="seg" id="smode"><button data-m="day" class="'+(salesMode==="day"?"on":"")+'">Day</button><button data-m="month" class="'+(salesMode==="month"?"on":"")+'">Month</button><button data-m="profit" class="'+(salesMode==="profit"?"on":"")+'">Profit</button></div>';
   if(salesMode==="month"){renderSalesMonth(seg);return}
+  if(salesMode==="profit"){renderSalesProfit(seg);return}
   var list=dayOrders(salesDay),s=summarize(list),a=artSummary(list);
   var h='<h1>Sales</h1><p class="lede">'+prettyDay(salesDay)+(salesDay===today?" · today":"")+'</p>'+
     '<div class="bar">'+seg+'<button class="btn ghost" id="dprev">‹ Previous day</button><button class="btn ghost" id="dnext"'+(salesDay>=today?" disabled":"")+'>Next day ›</button>'+(salesDay!==today?'<button class="btn sec" id="dtoday">Today</button>':'<button class="btn pri" id="dclose">Close the day</button>')+'</div>'+
@@ -1730,6 +1745,101 @@ function staffCard(day){
   return '<div class="card"><h3>Staff</h3><p class="hint">Tap who worked'+(W.length?"":" (add your employee first)")+'. They get their daily pay, plus the share of the service you choose for each person that day.</p>'+staffChips(day)+(pr.people.length?shareChips(day):"")+
     (pr.people.length?'<table style="margin-top:10px"><tr><th></th><th class="r">Day pay</th><th class="r">Service share</th><th class="r">To pay</th></tr>'+pr.people.map(function(p){return '<tr><td>'+esc(p.name)+'</td><td class="r">'+crc(p.wage)+'</td><td class="r">'+(p.fixed?crc(p.tips):p.pct==null?'<span style="color:var(--muted)">choose</span>':crc(p.tips)+' <span style="color:var(--muted);font-size:12px">('+p.pct+'%)</span>')+'</td><td class="r"><b>'+crc(p.total)+'</b></td></tr>'}).join("")+
       '<tr><td colspan="3">Service you keep</td><td class="r">'+crc(pr.service-pr.tips)+'</td></tr></table>':(pr.answered?'<p class="hint" style="margin-top:8px">Nobody else worked this day. You keep all the service.</p>':''))+'</div>';
+}
+
+// ---------- Profit: income vs costs by day, week, month ----------
+var profitRange="day";
+function daysInMonth(mk){var p=mk.split("-");return new Date(+p[0],+p[1],0).getDate()}
+function fixedPerDay(mk){ // monthly bills (rent, internet, water…) spread evenly over the days of the month
+  var t=0;Object.keys(S.expenses).forEach(function(k){var e=S.expenses[k];if(e.deleted||!e.repeat||!e.date)return;var em=e.date.slice(0,7);if(em<=mk&&(!e.endMonth||mk<=e.endMonth))t+=e.amount});
+  return t/daysInMonth(mk);
+}
+function profitDay(d){
+  var L=dayOrders(d),s=summarize(L),a=artSummary(L),rate=S.settings.rate;
+  var oneoff=0;Object.keys(S.expenses).forEach(function(k){var e=S.expenses[k];if(!e.deleted&&!e.repeat&&e.date===d)oneoff+=e.amount});
+  var fixed=fixedPerDay(d.slice(0,7)),staff=payroll(d).total,art=Math.round(a.cafe*rate);
+  var income=s.cafe+art,cost=oneoff+fixed+staff;
+  return {cafe:s.cafe,art:art,oneoff:oneoff,fixed:fixed,staff:staff,income:income,cost:cost,result:income-cost,orders:s.orders};
+}
+function profitStart(){ // the first day with a sale
+  var ds=Object.keys(S.days).filter(function(d){return dayOrders(d).some(function(o){return !o.voided})}).sort();return ds[0]||dayKey(new Date());
+}
+function sumP(list){var r={cafe:0,art:0,oneoff:0,fixed:0,staff:0,income:0,cost:0,result:0,orders:0,days:list.length};list.forEach(function(x){Object.keys(x).forEach(function(k){if(k in r&&k!=="days")r[k]+=x[k]})});return r}
+function profitBuckets(range){
+  var today=dayKey(new Date()),start=profitStart(),out=[];
+  function lab(d,o){var p=d.split("-");return new Date(+p[0],+p[1]-1,+p[2]).toLocaleDateString("en-US",o)}
+  if(range==="day"){
+    var from=shiftDay(today,-13);if(from<start)from=start;
+    for(var d=from;d<=today;d=shiftDay(d,1)){var x=profitDay(d);x.label=lab(d,{weekday:"short",day:"numeric"});x.title=prettyDay(d);x.key=d;x.closed=!x.orders;out.push(x)}
+  }else if(range==="week"){
+    var t=new Date(today+"T12:00:00"),mon=shiftDay(today,-((t.getDay()+6)%7));
+    for(var w=7;w>=0;w--){var ws=shiftDay(mon,-7*w),we=shiftDay(ws,6);if(we<start)continue;var L=[];
+      for(var dd=ws<start?start:ws;dd<=we&&dd<=today;dd=shiftDay(dd,1))L.push(profitDay(dd));
+      var r=sumP(L);r.label=lab(ws,{month:"short",day:"numeric"});r.title="Week of "+lab(ws,{month:"long",day:"numeric"})+(we>today?" (so far)":"");r.key=ws;out.push(r)}
+  }else{
+    var cur=today.slice(0,7);
+    for(var m=5;m>=0;m--){var mk=shiftMonth(cur,-m);if(mk<start.slice(0,7))continue;var L2=[];
+      for(var d3=mk+"-01";d3.slice(0,7)===mk&&d3<=today;d3=shiftDay(d3,1)){if(d3>=start)L2.push(profitDay(d3))}
+      var r2=sumP(L2);r2.label=monthName(mk).slice(0,3);r2.title=monthName(mk)+(mk===cur?" (so far)":"");r2.key=mk;out.push(r2)}
+  }
+  return out;
+}
+function shortCrc(n){var a=Math.abs(n),s=n<0?"−":"";return a>=1e6?s+"₡"+(a/1e6).toFixed(1).replace(/\.0$/,"")+"M":a>=1e3?s+"₡"+Math.round(a/1e3)+"k":s+"₡"+Math.round(a)}
+function niceMax(v){if(v<=0)return 1000;var p=Math.pow(10,Math.floor(Math.log10(v))),f=v/p;return (f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*p}
+function profitChart(B){
+  var W=Math.max(320,Math.min(900,($("salespage").clientWidth||700)-34)),H=260,pl=48,pr=8,pt=10,pb=26,iw=W-pl-pr,ih=H-pt-pb;
+  var hi=Math.max.apply(null,B.map(function(b){return Math.max(b.income,b.cost,b.result)}).concat([0])),lo=Math.min.apply(null,B.map(function(b){return b.result}).concat([0]));
+  var step=niceMax((hi-lo)/4||1000)/(niceMax((hi-lo)/4||1000)>=(hi-lo)/2?2:1);step=niceMax((hi-lo)/4||1000);
+  var top=Math.ceil(hi/step)*step||step,bot=Math.floor(lo/step)*step,y=function(v){return pt+ih*(top-v)/(top-bot)};
+  var n=B.length,gw=iw/n,bw=Math.max(4,Math.min(22,(gw-10)/2)),g="";
+  var ticks=[];for(var t0=bot;t0<=top+1e-6;t0+=step)ticks.push(Math.round(t0));
+  ticks.forEach(function(t){g+='<line class="'+(t===0?"zero":"grid")+'" x1="'+pl+'" x2="'+(W-pr)+'" y1="'+y(t)+'" y2="'+y(t)+'"/><text class="ax" x="'+(pl-6)+'" y="'+(y(t)+4)+'" text-anchor="end">'+shortCrc(t)+'</text>'});
+  if(bot>=0)g+='<line class="zero" x1="'+pl+'" x2="'+(W-pr)+'" y1="'+y(0)+'" y2="'+y(0)+'"/>';
+  function bar(x,v,cls){var y0=y(0),y1=y(Math.max(0,v)),h=Math.max(0,y0-y1);if(h<1)return "";var r=Math.min(4,bw/2,h);
+    return '<path fill="var(--'+cls+')" d="M'+x+','+y0+'V'+(y1+r)+'Q'+x+','+y1+' '+(x+r)+','+y1+'H'+(x+bw-r)+'Q'+(x+bw)+','+y1+' '+(x+bw)+','+(y1+r)+'V'+y0+'Z"/>'}
+  var pts=[];
+  B.forEach(function(b,i){var cx=pl+gw*i+gw/2;
+    g+=bar(cx-bw-1,b.income,"inc")+bar(cx+1,b.cost,"cost");
+    pts.push([cx,y(b.result)]);
+    var narrow=gw<52,lb=narrow&&profitRange==="day"?b.label.replace(/\D/g,""):b.label,every=Math.max(1,Math.ceil((narrow?26:58)/gw));
+    if(i%every===0||i===n-1)g+='<text class="ax" x="'+cx+'" y="'+(H-8)+'" text-anchor="middle">'+esc(lb)+'</text>';
+  });
+  g+='<polyline fill="none" stroke="var(--ink)" stroke-width="2" stroke-dasharray="5 4" points="'+pts.map(function(p){return p.join(",")}).join(" ")+'"/>';
+  pts.forEach(function(p,i){g+='<circle cx="'+p[0]+'" cy="'+p[1]+'" r="4" fill="'+(B[i].result<0?"#fbf4e6":"var(--ink)")+'" stroke="var(--ink)" stroke-width="2"/>'});
+  B.forEach(function(b,i){g+='<rect class="hit" data-i="'+i+'" x="'+(pl+gw*i)+'" y="'+pt+'" width="'+gw+'" height="'+ih+'"/>'});
+  return '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Income, costs and result by '+profitRange+'">'+g+'</svg>';
+}
+function profitTip(b){
+  function r(l,v,bold){return '<div class="pr"'+(bold?' style="font-weight:700"':'')+'><span>'+l+'</span><span>'+v+'</span></div>'}
+  var m=b.income>0?Math.round(b.result/b.income*100):null;
+  return '<b>'+esc(b.title)+'</b>'+(b.closed?'<div style="color:var(--muted)">No sales (closed)</div>':'')+
+    r('Café sales',crc(b.cafe))+(b.art?r('+ Your art share',crc(b.art)):'')+r('<span style="color:var(--inc)">■</span> Income',crc(b.income),true)+
+    r('Purchases & bills',crc(b.oneoff))+r('Rent, internet, water…',crc(b.fixed))+(b.staff?r('Staff',crc(b.staff)):'')+r('<span style="color:var(--cost)">■</span> Costs',crc(b.cost),true)+
+    '<div style="border-top:1px solid var(--line);margin:4px 0"></div>'+r('Result',crc(b.result),true)+(m!=null?r('Margin',m+'%'):'');
+}
+function renderSalesProfit(seg){
+  var B=profitBuckets(profitRange),T=sumP(B.map(function(b){var c={};["cafe","art","oneoff","fixed","staff","income","cost","result","orders"].forEach(function(k){c[k]=b[k]});return c}));
+  var m=T.income>0?Math.round(T.result/T.income*100):0,word={day:"last "+B.length+" days",week:"last "+B.length+" weeks",month:"last "+B.length+" months"}[profitRange];
+  var h='<h1>Sales</h1><p class="lede">Profit · '+word+'</p>'+
+    '<div class="bar">'+seg+'<div class="seg" id="prange"><button data-r="day" class="'+(profitRange==="day"?"on":"")+'">Days</button><button data-r="week" class="'+(profitRange==="week"?"on":"")+'">Weeks</button><button data-r="month" class="'+(profitRange==="month"?"on":"")+'">Months</button></div></div>'+
+    '<div class="kpis">'+kpi("Income",crc(T.income),"café sales + your art share")+kpi("Costs",crc(T.cost),"purchases, bills, rent & staff")+
+    kpi("Result",crc(T.result),T.result>=0?"what you kept":"spent more than came in")+kpi("Margin",T.income>0?m+"%":"—","of every ₡100 that came in")+'</div>'+
+    '<div class="card pv" id="pv"><h3>Income vs costs</h3><p class="hint">Tap a bar to see the breakdown. Rent, internet and water are spread evenly over every day of the month, closed days too, so each day carries its share.</p>'+
+    '<div class="lg"><span><i style="background:var(--inc)"></i>Income</span><span><i style="background:var(--cost)"></i>Costs</span><span><i class="ln"></i>Result</span></div>'+
+    profitChart(B)+'<div class="ptip" id="ptip"></div></div>'+
+    '<div class="card"><h3>The numbers</h3><div style="overflow-x:auto"><table><tr><th></th><th class="r">Income</th><th class="r">Costs</th><th class="r">Result</th><th class="r">Margin</th></tr>'+
+    B.slice().reverse().map(function(b){var mm=b.income>0?Math.round(b.result/b.income*100)+"%":"—";return '<tr><td>'+esc(b.title)+'</td><td class="r">'+crc(b.income)+'</td><td class="r">'+crc(b.cost)+'</td><td class="r" style="'+(b.result<0?"color:var(--danger)":"")+'"><b>'+crc(b.result)+'</b></td><td class="r">'+mm+'</td></tr>'}).join("")+
+    '</table></div><p class="hint" style="margin-top:8px">Purchases count on the day you bought them, so a big market day can show as a loss even when the week is fine. Weeks and months even this out.</p></div>';
+  $("salespage").innerHTML=h;bindSalesMode();
+  $("prange").onclick=function(e){var b=e.target.closest("[data-r]");if(b){profitRange=b.dataset.r;renderSales()}};
+  var pv=$("pv"),tip=$("ptip");
+  function show(el){var i=+el.dataset.i,b=B[i];Array.prototype.forEach.call(pv.querySelectorAll(".hit"),function(x){x.classList.toggle("on",x===el)});
+    tip.innerHTML=profitTip(b);tip.style.display="block";
+    var pr=pv.getBoundingClientRect(),er=el.getBoundingClientRect(),tw=tip.offsetWidth,x=er.left-pr.left+er.width/2-tw/2;
+    tip.style.left=Math.max(4,Math.min(pr.width-tw-4,x))+"px";tip.style.top=Math.max(4,er.top-pr.top+10)+"px"}
+  Array.prototype.forEach.call(pv.querySelectorAll(".hit"),function(el){el.addEventListener("mouseenter",function(){show(el)});el.addEventListener("click",function(ev){ev.stopPropagation();show(el)})});
+  pv.addEventListener("click",function(ev){if(!ev.target.closest(".hit")){tip.style.display="none"}});
+  pv.addEventListener("mouseleave",function(){tip.style.display="none";Array.prototype.forEach.call(pv.querySelectorAll(".hit"),function(x){x.classList.remove("on")})});
 }
 
 // ---------- Cash drawer: count at closing ----------
