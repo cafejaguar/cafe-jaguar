@@ -2033,7 +2033,8 @@ function buyLines(mk){ // every bought item of the month: itemized lines, or the
   var out=[];
   expensesInMonth(mk).forEach(function(e){if(e.repeat)return;
     var rate=e.currency==="USD"&&e.amountOrig?e.amount/e.amountOrig:1,vendor=titleCase(expVendor(e))||"";
-    if(e.items&&e.items.length){e.items.forEach(function(it){out.push({name:it.name,group:buyGroup(it.name),qty:+it.qty||1,unit:it.unit||"",amt:Math.round((+it.total||0)*rate),vendor:vendor,date:e.date})})}
+    if(e.items&&e.items.length){e.items.forEach(function(it){var q=+it.qty||1,u=it.unit||"";if(/unid|und|^u$/i.test(u)&&q%1)u="kg"; // weighed produce comes as fractional "units"
+      out.push({name:it.name,group:buyGroup(it.name),qty:q,unit:u,amt:Math.round((+it.total||0)*rate),vendor:vendor,date:e.date})})}
     else if(e.cat==="ingredients"||e.cat==="supplies"){var nm=noteNoVendor(e)||vendor||expCatName(e.cat);out.push({name:nm,group:buyGroup(nm)||buyGroup(vendor),qty:1,unit:"",amt:e.amount,vendor:vendor,date:e.date,whole:true})}
   });
   return out;
