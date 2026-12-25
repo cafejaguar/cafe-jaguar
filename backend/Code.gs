@@ -139,6 +139,8 @@ function writeDoc_(path, data, merge) {
 }
 
 // ---------- human-readable Sales tab ----------
+function payParts_(o) { if (o.method === 'split' && o.parts) return o.parts.map(function (p) { return { method: p.method, amt: p.crc + (p.fee || 0) }; }); return [{ method: o.method, amt: o.total }]; }
+function payName_(o) { if (o.method === 'split' && o.parts) return 'Split: ' + payParts_(o).map(function (p) { return String(METHOD_NAMES[p.method] || p.method).replace(/ [₡$]$/, '') + ' ' + (p.method === 'cash_usd' || p.method === 'paypal' ? usd_(p.amt / (o.rate || 1)) : crc_(p.amt)); }).join(' + '); return METHOD_NAMES[o.method] || o.method || ''; }
 var METHOD_NAMES = { cash_crc: 'Cash ₡', cash_usd: 'Cash $', sinpe: 'SINPE', paypal: 'PayPal', card: 'Card', later: 'Pay later' };
 
 function upsertSales_(orders) {
@@ -154,7 +156,7 @@ function upsertSales_(orders) {
       Utilities.formatDate(d, 'America/Costa_Rica', 'HH:mm'),
       String(id).toUpperCase(), items,
       o.subtotal || 0, o.discount || 0, o.service || 0, o.fee || 0, o.total || 0,
-      o.currency || '', METHOD_NAMES[o.method] || o.method || '', o.email || '', o.source || '',
+      o.currency || '', payName_(o), o.email || '', o.source || '',
       o.voided ? 'VOID' : '', Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm')
     ];
     var r = -1, n = sh.getLastRow();
@@ -351,11 +353,11 @@ function summarize_(orders, voided, st) {
       r.items[k].q += l.qty;
       if (l.usd != null) r.items[k].usd += l.usd * l.qty; else r.items[k].crc += (l.price + (l.mods || []).reduce(function (a, m) { return a + m.price; }, 0)) * l.qty;
     });
-    var f = o.method === 'paypal' ? 1 + (o.fee && o.total ? o.fee / (o.total - o.fee) : 0) : 1;
+    var f = (o.method === 'paypal' || o.method === 'split') ? 1 + (o.fee && o.total ? o.fee / (o.total - o.fee) : 0) : 1;
     r.printsUsd += pu; r.printsCrc += pc * f;
     r.food += o.total - Math.round(pc * f);
     r.total += o.total; r.service += o.service || 0; r.discount += o.discount || 0; r.fee += o.fee || 0;
-    var m = METHOD_NAMES[o.method] || o.method; r.by[m] = r.by[m] || { n: 0, crc: 0, usd: 0 }; r.by[m].n++; r.by[m].crc += o.total; r.by[m].usd += o.total / (o.rate || 1);
+    payParts_(o).forEach(function (p) { var m = METHOD_NAMES[p.method] || p.method; r.by[m] = r.by[m] || { n: 0, crc: 0, usd: 0 }; r.by[m].n++; r.by[m].crc += p.amt; r.by[m].usd += p.amt / (o.rate || 1); if (o.method === 'split' && p.method === 'cash_usd') r.usdCash += p.amt / (o.rate || 1); });
     if (o.method === 'cash_usd' && o.received) r.usdCash += o.received;
     if (o.source) r.sources[o.source] = (r.sources[o.source] || 0) + 1;
     if (o.email) { r.emails++; if (o.optIn) r.optIns++; }

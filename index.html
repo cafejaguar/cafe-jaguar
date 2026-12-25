@@ -180,7 +180,7 @@ main{flex:1;min-height:0;position:relative}
 .pay button.on small{color:#d9c4a3}
 .quick{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .quick button.src{font-family:Manrope,sans-serif;font-weight:700;font-size:13px}
-.quick button.src.on{background:var(--espresso);color:var(--cream)}
+.quick button.src.on,.quick.spm button.on{background:var(--espresso);color:var(--cream)}.quick.spm button{font-family:Manrope,sans-serif;font-size:13.5px}.quick.spm button:disabled{opacity:.35}
 .quick button{padding:7px 12px;border-radius:999px;background:rgba(92,58,30,.18);font-family:var(--mono);font-weight:700;font-size:14px}
 .change{background:var(--espresso);color:var(--cream);border-radius:12px;padding:12px 14px;font-size:18px;margin-top:10px;display:flex;justify-content:space-between;align-items:baseline}
 .change span:first-child{font-family:var(--hand);font-size:22px}
@@ -352,7 +352,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">+ Expense</button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 Lock</button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v34</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v35</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -500,7 +500,10 @@ var DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 var METHODS={cash_crc:"Cash ₡",cash_usd:"Cash $",sinpe:"SINPE",paypal:"PayPal",later:"Pay later"};
 var SOURCES=[["maps","Google Maps"],["passing","Walking or driving by"],["hotel","Hotel or host"],["instagram","Instagram"],["friend","A friend told them"],["rescue","Jaguar Rescue Center"],["whatsapp","WhatsApp group"],["event","An event"],["regular","Regular"],["other","Other"]];
 function sourceName(k){var x=SOURCES.find(function(s){return s[0]===k});return x?x[1]:k}
-function payLabel(o){if(o.owed&&o.owed.paid)return METHODS[o.method]+" (paid later)";return METHODS[o.method]+(o.currency==="USD"&&o.method!=="cash_usd"?" ($)":"")}
+var PART_USD={cash_usd:1,paypal:1};
+function payParts(o){if(o.method==="split"&&o.parts)return o.parts.map(function(p){return {method:p.method,amt:p.crc+(p.fee||0)}});return [{method:o.method,amt:o.total}]}
+function partText(p,rate){return PART_USD[p.method]?usd(p.amt/(rate||S.settings.rate)):crc(p.amt)}
+function payLabel(o){if(o.method==="split"&&o.parts)return "Split: "+payParts(o).map(function(p){return METHODS[p.method].replace(/ [₡$]$/,"")+" "+partText(p,o.rate)}).join(" + ");if(o.owed&&o.owed.paid)return METHODS[o.method]+" (paid later)";return METHODS[o.method]+(o.currency==="USD"&&o.method!=="cash_usd"?" ($)":"")}
 
 // ---------- Local storage ----------
 function lsGet(k,d){try{var v=localStorage.getItem("cj_"+k);return v?JSON.parse(v):d}catch(e){return d}}
@@ -575,7 +578,7 @@ function lineAmt(l){return l.usd!=null?usdShort(l.usd*l.qty):crc(lineTotal(l))}
 function printsUSD(lines){return lines.reduce(function(a,l){return a+(l.usd!=null?l.usd*l.qty:0)},0)}
 function printsCRC(lines){return lines.reduce(function(a,l){return a+(l.usd!=null?lineTotal(l):0)},0)}
 function splitOf(lines,total,method){var pu=printsUSD(lines);if(!pu)return null;var f=method==="paypal"?1+S.settings.paypalPct/100:1;return {food:total-Math.round(printsCRC(lines)*f),usd:Math.round(pu*f*100)/100}}
-function totalText(lines,total,method,cur,rate){rate=rate||S.settings.rate;var sp=splitOf(lines,total,method);
+function totalText(lines,total,method,cur,rate){rate=rate||S.settings.rate;if(method==="split")return crc(total);var sp=splitOf(lines,total,method);
   if(cur==="USD")return usd(total/rate);if(!sp)return crc(total);if(sp.food<=0)return usdShort(sp.usd);return crc(sp.food)+" + "+usdShort(sp.usd)}
 function lineUnit(l){return l.price+l.mods.reduce(function(a,m){return a+m.price},0)}
 function lineTotal(l){return lineUnit(l)*l.qty}
@@ -1100,12 +1103,19 @@ function openCharge(pre){
   var ids=cardsOf(S.cart);
   if(S.cart.custom&&/rescue/i.test(S.cart.custom.reason||""))st.source="rescue";
   else if(ids.some(function(id){return custOrders(id).length}))st.source="regular";
+  st.sp={m1:"cash_crc",a1:"",m2:"paypal"};
   function method(){return st.kind==="cash"?(st.cur==="USD"?"cash_usd":"cash_crc"):st.kind}
+  function spCalc(){ // split: the first payment as typed, the rest on the second; PayPal fee only on the PayPal part
+    var rate=S.settings.rate,pct=S.settings.paypalPct,base=calc(S.cart.lines,"cash_crc",dsc.total).total,u1=st.sp.m1==="cash_usd";
+    var v=parseAmount(String(st.sp.a1||""),u1),p1=v>0?Math.round(u1?v*rate:v):0;p1=Math.min(p1,base);var p2=base-p1;
+    var parts=[{method:st.sp.m1,crc:p1},{method:st.sp.m2,crc:p2}];
+    parts.forEach(function(x){x.fee=x.method==="paypal"?Math.round(x.crc*pct/100):0;x.usd=Math.round((x.crc+x.fee)/rate*100)/100});
+    var fee=parts[0].fee+parts[1].fee;return {base:base,parts:parts,fee:fee,total:base+fee,ok:p1>0&&p2>0&&st.sp.m1!==st.sp.m2}}
   var dsc=discountsFor(S.cart.lines,ids,S.cart.custom);
   function totals(){return calc(S.cart.lines,method(),dsc.total)}
   function dueCRC(t){var sp=splitOf(S.cart.lines,t.total,method());return sp?Math.max(0,sp.food):t.total}
   function render(){
-    var t=totals(),isUsd=st.cur==="USD",cash=st.kind==="cash",later=st.kind==="later";
+    var t=totals(),isUsd=st.cur==="USD",cash=st.kind==="cash",later=st.kind==="later",split=st.kind==="split";
     var quick="";
     if(cash&&!isUsd)quick=[["Exact",dueCRC(t)],["₡5,000",5000],["₡10,000",10000],["₡20,000",20000]].filter(function(q){return q[1]>=dueCRC(t)||q[0]==="Exact"}).map(function(q){return '<button data-v="'+q[1]+'">'+q[0]+'</button>'}).join("");
     if(cash&&isUsd)quick=[5,10,20,25,30,40,50,100].filter(function(v){return v>=t.usd}).slice(0,5).map(function(v){return '<button data-v="'+v+'">$'+v+'</button>'}).join("");
@@ -1116,8 +1126,9 @@ function openCharge(pre){
       (t.service||!printsUSD(S.cart.lines)?'<div class="trow"><span>Service '+S.settings.servicePct+'%</span><span>'+crc(t.service)+'</span></div>':'')+
       (t.fee?'<div class="trow"><span>PayPal '+S.settings.paypalPct+'%</span><span>'+crc(t.fee)+'</span></div>':"")+
       '<div class="usdbig"><span>Total'+(printsUSD(S.cart.lines)&&!isUsd?"":" in "+(isUsd?"dollars":"colones"))+'</span><b>'+totalText(S.cart.lines,t.total,method(),st.cur)+'</b><small>'+(printsUSD(S.cart.lines)?'Art prints are always charged in dollars':(isUsd?crc(t.total):usd(t.usd))+' · ₡'+S.settings.rate+' per dollar')+'</small></div>'+
-      '<div class="field" style="margin-top:12px"><label>Currency</label></div><div class="seg2" id="curseg"><button data-cur="CRC" class="'+(!isUsd?"on":"")+'">₡ Colones</button><button data-cur="USD" class="'+(isUsd?"on":"")+'">$ Dollars</button></div>'+
-      '<div class="field" style="margin-top:10px"><label>Paid by</label></div><div class="seg2 three" id="kindseg" style="flex-wrap:wrap">'+[["cash","Cash"],["sinpe","SINPE"],["paypal","PayPal"],["later","Pay later"]].map(function(k){return '<button data-k="'+k[0]+'" class="'+(st.kind===k[0]?"on":"")+'">'+k[1]+(k[0]==="paypal"?'<small>+'+S.settings.paypalPct+'%</small>':"")+'</button>'}).join("")+'</div>'+
+      '<div class="field" style="margin-top:12px'+(split?';display:none':'')+'"><label>Currency</label></div><div class="seg2" id="curseg"'+(split?' style="display:none"':'')+'><button data-cur="CRC" class="'+(!isUsd?"on":"")+'">₡ Colones</button><button data-cur="USD" class="'+(isUsd?"on":"")+'">$ Dollars</button></div>'+
+      '<div class="field" style="margin-top:10px"><label>Paid by</label></div><div class="seg2 three" id="kindseg" style="flex-wrap:wrap">'+[["cash","Cash"],["sinpe","SINPE"],["paypal","PayPal"],["split","Split"],["later","Pay later"]].map(function(k){return '<button data-k="'+k[0]+'" class="'+(st.kind===k[0]?"on":"")+'">'+k[1]+(k[0]==="paypal"?'<small>+'+S.settings.paypalPct+'%</small>':"")+'</button>'}).join("")+'</div>'+
+      (split?splitBox():'')+
       (later?'<div class="note" style="margin-top:12px;background:rgba(92,58,30,.08);border-radius:12px;padding:10px 12px;font-size:13.5px">They’ll come back and pay. The POS will remind you every 3 days with a WhatsApp message ready to send.</div>'+
         '<div class="field" style="margin-top:10px"><label>Their name</label><input id="owname" autocomplete="off" value="'+esc(st.oname)+'" placeholder="e.g. Laura"></div>'+
         '<div class="field"><label>Phone (WhatsApp)</label><input id="owphone" type="tel" inputmode="tel" autocomplete="off" value="'+esc(st.ophone)+'" placeholder="e.g. 8888 1234 or +1 555 123 4567"></div>':'')+
@@ -1126,6 +1137,7 @@ function openCharge(pre){
       '<label class="check" id="ckoptwrap" style="'+(st.email?"":"display:none")+'"><input type="checkbox" id="ckoptin"'+(st.optIn?" checked":"")+'> They’d like news and events from Café Jaguar</label>'+
       '<div class="field" style="margin-top:12px"><label>How did they find us? <span style="text-transform:none;letter-spacing:0;font-family:Manrope,sans-serif;font-weight:500;color:var(--muted)">(ask, tap one, or skip)</span></label><div class="quick" id="srcq">'+SOURCES.map(function(x){return '<button data-s="'+x[0]+'" class="src'+(st.source===x[0]?" on":"")+'">'+x[1]+'</button>'}).join("")+'</div></div>'+
       '<div class="mrow"><button class="btn ghost" data-close>Back</button><button class="btn pri" id="payok">'+(later?"Save as owed":"Confirm paid")+'</button></div>');
+    if(split)bindSplit();
     if(later){$("owname").oninput=function(){st.oname=this.value;updatePayBtn()};$("owphone").oninput=function(){st.ophone=this.value;updatePayBtn()}}
     $("srcq").onclick=function(e){var b=e.target.closest("button");if(!b)return;st.source=st.source===b.dataset.s?null:b.dataset.s;Array.prototype.forEach.call(this.children,function(c){c.classList.toggle("on",c.dataset.s===st.source)})};
     var em=$("ckemail");
@@ -1140,9 +1152,26 @@ function openCharge(pre){
     $("payok").onclick=function(){if(!checkEmail(true))return;var v=r?parseAmount(r.value,isUsd):NaN;
       if(later){if(!st.oname.trim()||phoneDigits(st.ophone).length<8){toast("Add their name and phone");return}
         completeOrder("later",null,st.cur,st.source,{email:st.email,optIn:st.optIn},{name:st.oname.trim(),phone:st.ophone.trim(),since:Date.now(),reminded:null,paid:false});return}
+      if(split){var c=spCalc();if(!c.ok){toast("Type the first amount and pick two different ways");return}
+        completeOrder("split",null,"CRC",st.source,{email:st.email,optIn:st.optIn},null,c.parts.map(function(x){return {method:x.method,crc:x.crc,fee:x.fee,usd:x.usd}}));return}
       completeOrder(method(),v>0?v:null,st.cur,st.source,{email:st.email,optIn:st.optIn})};
     checkEmail(false);
   }
+  var SPM=[["cash_crc","Cash ₡"],["cash_usd","Cash $"],["sinpe","SINPE"],["paypal","PayPal"]];
+  function splitBox(){var u1=st.sp.m1==="cash_usd";
+    return '<div style="margin-top:12px;background:rgba(92,58,30,.07);border-radius:14px;padding:12px">'+
+      '<div class="field"><label>First payment</label></div><div class="quick spm" id="spm1">'+SPM.map(function(m){return '<button data-m="'+m[0]+'" class="'+(st.sp.m1===m[0]?"on":"")+'">'+m[1]+'</button>'}).join("")+'</div>'+
+      '<div class="field" style="margin-top:8px"><label>How much ('+(u1?"$":"₡")+')</label><input id="sp1" type="text" inputmode="'+(u1?"decimal":"numeric")+'" autocomplete="off" value="'+esc(st.sp.a1)+'" placeholder="'+(u1?"e.g. 15":"e.g. 6.000")+'"></div>'+
+      '<div class="field" style="margin-top:10px"><label>The rest</label></div><div class="quick spm" id="spm2">'+SPM.map(function(m){return '<button data-m="'+m[0]+'" class="'+(st.sp.m2===m[0]?"on":"")+'"'+(st.sp.m1===m[0]?" disabled":"")+'>'+m[1]+'</button>'}).join("")+'</div>'+
+      '<div id="spsum" style="margin-top:10px"></div></div>'}
+  function splitSum(){var c=spCalc(),box=$("spsum");if(!box)return;
+    function line(x){return '<div class="trow"><span>'+METHODS[x.method]+(x.fee?' <small style="color:var(--muted)">incl. PayPal '+S.settings.paypalPct+'% '+crc(x.fee)+'</small>':'')+'</span><span><b>'+(PART_USD[x.method]?usd(x.usd)+' <small style="color:var(--muted)">'+crc(x.crc+x.fee)+'</small>':crc(x.crc+x.fee))+'</b></span></div>'}
+    box.innerHTML=c.parts[0].crc>0?line(c.parts[0])+line(c.parts[1])+'<div class="trow" style="border-top:1px solid rgba(0,0,0,.12);padding-top:6px"><span><b>Total</b></span><span><b>'+crc(c.total)+'</b></span></div>':'<div style="font-size:13px;color:var(--muted)">Total before fees '+crc(c.base)+'. Type the first amount; the rest goes to the second.</div>';
+    updatePayBtn()}
+  function bindSplit(){
+    $("spm1").onclick=function(e){var b=e.target.closest("button");if(!b)return;st.sp.m1=b.dataset.m;if(st.sp.m2===st.sp.m1)st.sp.m2=st.sp.m1==="paypal"?"cash_crc":"paypal";render()};
+    $("spm2").onclick=function(e){var b=e.target.closest("button");if(!b||b.disabled)return;st.sp.m2=b.dataset.m;render()};
+    $("sp1").oninput=function(){st.sp.a1=this.value;splitSum()};splitSum()}
   function emailBad(){return !!st.email&&!EMAIL_RE.test(st.email)}
   function checkEmail(show){
     var bad=emailBad(),box=$("ckemailbad");
@@ -1154,6 +1183,7 @@ function openCharge(pre){
     var t=totals(),isUsd=st.cur==="USD",r=$("recv");
     if(r){var v=parseAmount(r.value,isUsd);if(v>0)owed=(isUsd?v*S.settings.rate-t.total:v-dueCRC(t))<0}
     b.disabled=owed||emailBad();
+    if(st.kind==="split")b.disabled=emailBad()||!spCalc().ok;
     if(st.kind==="later"){b.disabled=emailBad()||!st.oname.trim()||phoneDigits(st.ophone).length<8;b.textContent="Save as owed";return}
     b.textContent=st.email&&!emailBad()?"Confirm paid & email":"Confirm paid";
   }
@@ -1167,7 +1197,7 @@ function openCharge(pre){
   }
   render();
 }
-function completeOrder(method,received,currency,source,mail,owed){
+function completeOrder(method,received,currency,source,mail,owed,parts){
   var now=new Date(),rate=S.settings.rate;
   var dsc=discountsFor(S.cart.lines,cardsOf(S.cart),S.cart.custom),lm=dsc.loy;
   var t=calc(S.cart.lines,method,dsc.total);
@@ -1176,6 +1206,7 @@ function completeOrder(method,received,currency,source,mail,owed){
     lines:S.cart.lines.map(function(l){var x={itemId:l.itemId,name:l.name,cat:l.cat,price:l.price,qty:l.qty,mods:l.mods,note:l.note,noService:!!l.noService};if(l.usd!=null)x.usd=l.usd;if(isArtLine(l)){x.artist=itemArtist(l);x.artPct=l.artPct!=null?l.artPct:artPct();if(l.artistUsd!=null)x.artistUsd=l.artistUsd}return x}),
     subtotal:t.subtotal,discount:t.discount,service:t.service,fee:t.fee,total:t.total,
     received:received,change:null,voided:false,updatedAt:now.getTime()};
+  if(parts){o.parts=parts;o.fee=parts.reduce(function(a,x){return a+(x.fee||0)},0);o.total=t.total+o.fee}
   if(owed){o.owed=owed;if(!o.label)o.label=owed.name}
   if(dsc.customAmount&&S.cart.custom)o.custom={type:S.cart.custom.type,value:S.cart.custom.value,reason:S.cart.custom.reason||"",by:S.cart.custom.by||"",amount:dsc.customAmount};
   if(lm&&lm.list.length){
@@ -1234,7 +1265,7 @@ function receiptText(o){
   if(o.fee)t.push(row("PayPal fee",crc(o.fee)));
   t.push(row("TOTAL",totalText(o.lines,o.total,o.method,o.currency,o.rate)));
   if(!printsUSD(o.lines))t.push(row("",(o.currency==="USD"?crc(o.total):usd(o.total/o.rate))+" at ₡"+o.rate));
-  t.push("");t.push("Paid with "+payLabel(o));
+  t.push("");if(o.method==="split"&&o.parts){t.push("Paid with");payParts(o).forEach(function(p){t.push(row("  "+METHODS[p.method],partText(p,o.rate)))})}else t.push("Paid with "+payLabel(o));
   if(o.method==="cash_usd"&&o.received)t.push(row("Received",usd(o.received)));
   if(o.method==="cash_crc"&&o.received)t.push(row("Received",crc(o.received)));
   if(o.change>0)t.push(row("Change",crc(o.change)));
@@ -1540,7 +1571,7 @@ function itemArtist(l){if(l.artist)return l.artist;var it=itemById(l.itemId);ret
 function knownArtists(){var a={};S.menu.items.forEach(function(i){if(i.artist)a[i.artist]=1});Object.keys(S.days).forEach(function(d){Object.keys(S.days[d]).forEach(function(k){(S.days[d][k].lines||[]).forEach(function(l){if(l.artist)a[l.artist]=1})})});return Object.keys(a).sort()}
 function orderArtCrc(o){ // colones of an order that belong to art (incl. its share of any PayPal fee)
   var pc=0;(o.lines||[]).forEach(function(l){if(isArtLine(l))pc+=lineTotal(l)});
-  var f=o.method==="paypal"&&o.fee&&o.total>o.fee?o.total/(o.total-o.fee):1;return Math.round(pc*f);
+  var f=(o.method==="paypal"||o.method==="split")&&o.fee&&o.total>o.fee?o.total/(o.total-o.fee):1;return Math.round(pc*f);
 }
 function artSummary(list){
   var r={usd:0,n:0,cafe:0,artistsTotal:0,pieces:[],artists:{}};
@@ -1554,7 +1585,7 @@ function artSummary(list){
 function summarize(list){
   var s={orders:0,subtotal:0,discount:0,service:0,fee:0,total:0,by:{},cashCrcIn:0,usdIn:0,crcChangeOut:0,cafe:0,cafeOrders:0,artCrc:0};
   Object.keys(METHODS).forEach(function(k){s.by[k]={n:0,total:0,usd:0}});
-  list.forEach(function(o){if(o.voided)return;var ac=orderArtCrc(o);s.artCrc+=ac;s.cafe+=o.total-ac;if(o.total-ac>0)s.cafeOrders++;s.orders++;s.subtotal+=o.subtotal;s.discount+=o.discount||0;s.service+=o.service;s.fee+=o.fee;s.total+=o.total;s.by[o.method].n++;s.by[o.method].total+=o.total;s.by[o.method].usd+=o.total/(o.rate||S.settings.rate||1);
+  list.forEach(function(o){if(o.voided)return;var ac=orderArtCrc(o);s.artCrc+=ac;s.cafe+=o.total-ac;if(o.total-ac>0)s.cafeOrders++;s.orders++;s.subtotal+=o.subtotal;s.discount+=o.discount||0;s.service+=o.service;s.fee+=o.fee;s.total+=o.total;payParts(o).forEach(function(p){var b=s.by[p.method];if(!b)return;b.n++;b.total+=p.amt;b.usd+=p.amt/(o.rate||S.settings.rate||1);if(o.method==="split"){if(p.method==="cash_crc")s.cashCrcIn+=p.amt;if(p.method==="cash_usd")s.usdIn+=p.amt/o.rate}});
     if(o.method==="cash_crc")s.cashCrcIn+=o.total;
     if(o.method==="cash_usd"){s.usdIn+=o.received||o.total/o.rate;if(o.change>0)s.crcChangeOut+=o.change}});
   return s;
@@ -2708,7 +2739,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="34";
+var APP_VERSION="35";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
