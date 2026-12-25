@@ -536,9 +536,11 @@ function parseEInvoice_(xml) {
       total: Math.round((parseFloat(tagText_(ld, 'MontoTotalLinea')) || parseFloat(tagText_(ld, 'MontoTotal')) || 0) * 100) / 100 };
   }).filter(function (x) { return x.name; });
   var date = (tagText_(xml, 'FechaEmision') || '').slice(0, 10);
+  // A corrected invoice names the one it replaces (InformacionReferencia > Numero).
+  var replaces = tagAll_(xml, 'InformacionReferencia').map(function (r) { return tagText_(r, 'Numero'); }).filter(function (n) { return n && n.length >= 20; });
   return { key: tagText_(xml, 'Clave') || (tagText_(xml, 'NumeroConsecutivo') + total), supplier: unxml_(tagText_(emisor, 'NombreComercial') || tagText_(emisor, 'Nombre')) || 'Supplier',
     number: tagText_(xml, 'NumeroConsecutivo'), date: date, currency: cur === 'USD' ? 'USD' : 'CRC', amountOrig: Math.round(total * 100) / 100, rate: rate,
-    lines: lines, items: items, source: 'Electronic invoice' };
+    lines: lines, items: items, replaces: replaces, source: 'Electronic invoice' };
 }
 
 // Run once from the editor: adds the item lines to expenses that were read from invoices before items were kept.
@@ -615,6 +617,10 @@ function addExpense_(e) {
   if (MONTHLY_BILLS.test(e.supplier || '')) return false;
   var id = 'xm' + String(e.key).replace(/[^A-Za-z0-9]/g, '').slice(-24);
   if (getDoc_('expenses/' + id).exists) return false;
+  (e.replaces || []).forEach(function (ref) { // drop the bill this one corrects
+    var oid = 'xm' + String(ref).replace(/[^A-Za-z0-9]/g, '').slice(-24), od = getDoc_('expenses/' + oid);
+    if (od.exists && !od.data.deleted && oid !== id) writeDoc_('expenses/' + oid, { deleted: true, note: (od.data.note || '') + ' [replaced by corrected invoice ' + (e.number || '') + ']', updatedAt: Date.now() }, true);
+  });
   var settings = getDoc_('config/settings'), rate = e.rate || (settings.exists && settings.data.rate) || 400;
   e.cat = guessCat_(e);
   e.amount = e.currency === 'USD' ? Math.round(e.amountOrig * rate) : Math.round(e.amountOrig);
