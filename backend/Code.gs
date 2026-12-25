@@ -276,8 +276,11 @@ function dayMoney_(day, r, staff, st, orders) {
     if (!L.length) return; var x = summarize_(L, 0, st); mSales += x.food; mArt += x.art.mine; svcByDay[d.id] = x.service; days++;
   });
   listDocs_('shifts').docs.filter(function (d) { return d.id.slice(0, 7) === mk && d.id <= day; }).forEach(function (d) { mStaff += payroll_(d.data, svcByDay[d.id] || 0, st).total; });
-  var dayResult = r.food + r.art.mine * rate - exToday - (staff ? staff.total : 0);
-  return { exToday: exToday, todayList: today, food: foodCost_(orders), dayResult: dayResult,
+  var dim = new Date(+mk.slice(0, 4), +mk.slice(5, 7), 0).getDate(); // fixed monthly bills (rent, internet, water) spread over the days of the month
+  var fixedDay = Math.round(exps.filter(function (e) { var em = e.date.slice(0, 7); return e.repeat && em <= mk && (!e.endMonth || mk <= e.endMonth); })
+    .reduce(function (a, e) { return a + (e.amount || 0); }, 0) / dim);
+  var dayResult = r.food + r.art.mine * rate - exToday - fixedDay - (staff ? staff.total : 0);
+  return { exToday: exToday, fixedDay: fixedDay, todayList: today, food: foodCost_(orders), dayResult: dayResult,
     month: { sales: mSales, art: mArt * rate, exp: monthExp, staff: mStaff, left: mSales + mArt * rate - monthExp - mStaff, days: days } };
 }
 
@@ -391,7 +394,7 @@ function resultHtml_(r, x, row) {
   var staff = x.staff ? x.staff.total : 0;
   var btn = '<tr><td align="center" style="padding:0 24px 18px"><a href="' + POS_URL + '?close=1" style="display:inline-block;background:#39220a;border-radius:999px;padding:12px 26px;font-family:Helvetica,Arial,sans-serif;font-weight:bold;font-size:15px;color:#f3e6cd;text-decoration:none">' + (x.drawer ? 'Open today in the POS' : 'Close the day: count the drawer') + '</a></td></tr>';
   var today = row('Café sales', crc_(r.food)) + (r.art.mine ? row('+ Your art share', usd_(r.art.mine)) : '') +
-    (m.exToday ? row('− Expenses today (' + m.todayList.length + ')', crc_(m.exToday)) : '') + (staff ? row('− Staff', crc_(staff)) : '') +
+    (m.exToday ? row('− Expenses today (' + m.todayList.length + ')', crc_(m.exToday)) : '') + (m.fixedDay ? row('− Rent, internet &amp; water (daily share)', crc_(m.fixedDay)) : '') + (staff ? row('− Staff', crc_(staff)) : '') +
     row('Today’s result', crc_(m.dayResult), true) +
     (m.food ? row('Food cost of what sold (from your recipes)', crc_(m.food.cost)) + row('Margin on items with recipes', m.food.margin + '%') : '');
   var mo = m.month;
