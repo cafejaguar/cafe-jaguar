@@ -355,7 +355,7 @@ function summarize_(orders, voided, st) {
     r.printsUsd += pu; r.printsCrc += pc * f;
     r.food += o.total - Math.round(pc * f);
     r.total += o.total; r.service += o.service || 0; r.discount += o.discount || 0; r.fee += o.fee || 0;
-    var m = METHOD_NAMES[o.method] || o.method; r.by[m] = r.by[m] || { n: 0, crc: 0 }; r.by[m].n++; r.by[m].crc += o.total;
+    var m = METHOD_NAMES[o.method] || o.method; r.by[m] = r.by[m] || { n: 0, crc: 0, usd: 0 }; r.by[m].n++; r.by[m].crc += o.total; r.by[m].usd += o.total / (o.rate || 1);
     if (o.method === 'cash_usd' && o.received) r.usdCash += o.received;
     if (o.source) r.sources[o.source] = (r.sources[o.source] || 0) + 1;
     if (o.email) { r.emails++; if (o.optIn) r.optIns++; }
@@ -460,7 +460,7 @@ function htmlReport_(r, last, pretty, x) {
     '<div style="font-family:' + B + ';font-size:13px;color:' + muted + ';padding-top:2px">' + r.n + ' order' + (r.n === 1 ? '' : 's') + (r.n ? ' · average ' + crc_(r.food / r.n) : '') + '</div>' + vs + '</td></tr>';
   var money = row('Café · food &amp; drinks', crc_(r.food)) + row('Service collected (10%)', crc_(r.service)) +
     (r.discount ? row('Discounts given', '−' + crc_(r.discount)) : '') + (r.fee ? row('PayPal fees charged', crc_(r.fee)) : '') + (r.voided ? row('Voided orders', String(r.voided)) : '');
-  var pay = Object.keys(r.by).map(function (k) { return row(k + ' · ' + r.by[k].n, crc_(r.by[k].crc)); }).join('') + (r.usdCash ? row('Dollars in the drawer', usd_(r.usdCash)) : '');
+  var pay = Object.keys(r.by).map(function (k) { return row(k + ' · ' + r.by[k].n, /PayPal|Cash \$/.test(k) ? usd_(r.by[k].usd) + ' <span style="color:#8a7a66;font-size:12px">(' + crc_(r.by[k].crc) + ')</span>' : crc_(r.by[k].crc)); }).join('') + (r.usdCash ? row('Dollars in the drawer', usd_(r.usdCash)) : '');
   var tops = topItems_(r, 6).map(function (i) { return row(i.q + '× ' + i.name, i.usd ? usd_(i.usd) : crc_(i.crc)); }).join('');
   var src = Object.keys(r.sources).sort(function (a, b) { return r.sources[b] - r.sources[a]; }).map(function (k) { return row(SOURCE_NAMES[k] || k, String(r.sources[k])); }).join('');
   var busiest = Object.keys(r.hours).sort(function (a, b) { return r.hours[b] - r.hours[a]; })[0];

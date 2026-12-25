@@ -352,7 +352,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">+ Expense</button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 Lock</button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v32</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v34</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -1553,8 +1553,8 @@ function artSummary(list){
 }
 function summarize(list){
   var s={orders:0,subtotal:0,discount:0,service:0,fee:0,total:0,by:{},cashCrcIn:0,usdIn:0,crcChangeOut:0,cafe:0,cafeOrders:0,artCrc:0};
-  Object.keys(METHODS).forEach(function(k){s.by[k]={n:0,total:0}});
-  list.forEach(function(o){if(o.voided)return;var ac=orderArtCrc(o);s.artCrc+=ac;s.cafe+=o.total-ac;if(o.total-ac>0)s.cafeOrders++;s.orders++;s.subtotal+=o.subtotal;s.discount+=o.discount||0;s.service+=o.service;s.fee+=o.fee;s.total+=o.total;s.by[o.method].n++;s.by[o.method].total+=o.total;
+  Object.keys(METHODS).forEach(function(k){s.by[k]={n:0,total:0,usd:0}});
+  list.forEach(function(o){if(o.voided)return;var ac=orderArtCrc(o);s.artCrc+=ac;s.cafe+=o.total-ac;if(o.total-ac>0)s.cafeOrders++;s.orders++;s.subtotal+=o.subtotal;s.discount+=o.discount||0;s.service+=o.service;s.fee+=o.fee;s.total+=o.total;s.by[o.method].n++;s.by[o.method].total+=o.total;s.by[o.method].usd+=o.total/(o.rate||S.settings.rate||1);
     if(o.method==="cash_crc")s.cashCrcIn+=o.total;
     if(o.method==="cash_usd"){s.usdIn+=o.received||o.total/o.rate;if(o.change>0)s.crcChangeOut+=o.change}});
   return s;
@@ -1583,15 +1583,16 @@ function renderSales(){
     kpi("Art",a.n?usd(a.usd):"—",a.n?a.n+" piece"+(a.n>1?"s":"")+" · yours "+usd(a.cafe):"no art sold")+
     kpi("Sales in total",crc(s.total),s.by.later.n?"owed "+crc(s.by.later.total)+" (pay later)":usd(s.total/S.settings.rate))+
     kpi("Service "+S.settings.servicePct+"%",crc(s.service),s.discount?"loyalty discounts −"+crc(s.discount):(s.fee?"PayPal fees "+crc(s.fee):""))+
-    '</div><div class="cols">'+drawerCard(salesDay)+
+    '</div>'+dayProfitCard(salesDay)+'<div class="cols">'+drawerCard(salesDay)+
     '<div class="card"><h3>By payment</h3><p class="hint">Check SINPE and PayPal against your phone notifications.</p><table>'+
-    Object.keys(METHODS).map(function(k){return '<tr><td>'+METHODS[k]+'</td><td class="r">'+s.by[k].n+' orders</td><td class="r">'+crc(s.by[k].total)+'</td></tr>'}).join("")+'</table></div></div>'+
+    Object.keys(METHODS).map(function(k){var u=(k==="paypal"||k==="cash_usd");return '<tr><td>'+METHODS[k]+'</td><td class="r">'+s.by[k].n+' orders</td><td class="r">'+(u?'<b>'+usd(s.by[k].usd)+'</b><br><span style="font-size:12px;color:var(--muted)">'+crc(s.by[k].total)+'</span>':crc(s.by[k].total))+'</td></tr>'}).join("")+'</table></div></div>'+
     owedCard()+staffCard(salesDay)+artCard(a,"Art sold")+
     '<div class="card"><h3>Orders</h3><p class="hint">Tap an order to see it or void a mistake.</p>'+
     (list.length?'<table><tr><th>Time</th><th>Items</th><th>Paid</th><th class="r">Total</th></tr>'+list.slice().reverse().map(function(o){
       var d=new Date(o.ts);var items=o.lines.map(function(l){return (l.qty>1?l.qty+"× ":"")+l.name}).join(", ");
       return '<tr class="click'+(o.voided?" void":"")+'" data-o="'+o.id+'"><td>'+pad(d.getHours())+':'+pad(d.getMinutes())+'</td><td>'+(o.label?'<span class="tag">'+esc(o.label)+'</span> ':"")+esc(items)+'</td><td>'+payLabel(o)+'</td><td class="r">'+totalText(o.lines,o.total,o.method,o.currency,o.rate)+'</td></tr>'}).join("")+'</table>':'<div class="empty">No orders on this day.</div>')+'</div>';
-  $("salespage").innerHTML=h;bindSalesMode();
+  $("salespage").innerHTML=h;bindSalesMode();bindProfitChart(DAYB);
+  if($("pvmore"))$("pvmore").onclick=function(){salesMode="profit";profitRange="day";renderSales()};
   $("dprev").onclick=function(){salesDay=shiftDay(salesDay,-1);renderSales()};
   $("dnext").onclick=function(){if(salesDay<today){salesDay=shiftDay(salesDay,1);renderSales()}};
   if($("dtoday"))$("dtoday").onclick=function(){salesDay=today;renderSales()};
@@ -1818,6 +1819,14 @@ function profitTip(b){
     r('Purchases & bills',crc(b.oneoff))+r('Rent, internet, water…',crc(b.fixed))+(b.staff?r('Staff',crc(b.staff)):'')+r('<span style="color:var(--cost)">■</span> Costs',crc(b.cost),true)+
     '<div style="border-top:1px solid var(--line);margin:4px 0"></div>'+r('Result',crc(b.result),true)+(m!=null?r('Margin',m+'%'):'');
 }
+var DAYB=[];
+function dayProfitCard(day){ // made vs spent, last 14 days, on the main Sales screen
+  DAYB=profitBuckets("day");if(!DAYB.length)return "";
+  var b=DAYB.find(function(x){return x.key===day})||null,m=b&&b.income>0?Math.round(b.result/b.income*100):null;
+  return '<div class="card pv" id="pv"><h3>Made vs spent · last '+DAYB.length+' days</h3><p class="hint">'+(b?'This day: made '+crc(b.income)+', spent '+crc(b.cost)+' (rent, internet, water and staff included), '+(b.result>=0?'kept ':'short ')+crc(Math.abs(b.result))+(m!=null?' · margin '+m+'%':'')+'. ':'')+'Tap a bar for the breakdown.</p>'+
+    '<div class="lg"><span><i style="background:var(--inc)"></i>Made</span><span><i style="background:var(--cost)"></i>Spent</span><span><i class="ln"></i>Kept</span></div>'+
+    profitChart(DAYB)+'<div class="ptip" id="ptip"></div><button class="btn ghost" id="pvmore" style="margin-top:10px">Weeks, months & table ›</button></div>';
+}
 function renderSalesProfit(seg){
   var B=profitBuckets(profitRange),T=sumP(B.map(function(b){var c={};["cafe","art","oneoff","fixed","staff","income","cost","result","orders"].forEach(function(k){c[k]=b[k]});return c}));
   var m=T.income>0?Math.round(T.result/T.income*100):0,word={day:"last "+B.length+" days",week:"last "+B.length+" weeks",month:"last "+B.length+" months"}[profitRange];
@@ -1833,7 +1842,10 @@ function renderSalesProfit(seg){
     '</table></div><p class="hint" style="margin-top:8px">Purchases count on the day you bought them, so a big market day can show as a loss even when the week is fine. Weeks and months even this out.</p></div>';
   $("salespage").innerHTML=h;bindSalesMode();
   $("prange").onclick=function(e){var b=e.target.closest("[data-r]");if(b){profitRange=b.dataset.r;renderSales()}};
-  var pv=$("pv"),tip=$("ptip");
+  bindProfitChart(B);
+}
+function bindProfitChart(B){
+  var pv=$("pv"),tip=$("ptip");if(!pv)return;
   function show(el){var i=+el.dataset.i,b=B[i];Array.prototype.forEach.call(pv.querySelectorAll(".hit"),function(x){x.classList.toggle("on",x===el)});
     tip.innerHTML=profitTip(b);tip.style.display="block";
     var pr=pv.getBoundingClientRect(),er=el.getBoundingClientRect(),tw=tip.offsetWidth,x=er.left-pr.left+er.width/2-tw/2;
@@ -2383,8 +2395,8 @@ function renderInsights(){
   h+='<div class="cols"><div class="card"><h3>Average day by weekday</h3><p class="hint">Money collected on an average open day.</p>'+wdAvg.map(function(x){return hbar(x[0],x[1]/wmax,crc(x[1]),x[0]+": "+crc(x[1])+" avg over "+x[2]+" days")}).join("")+'</div>';
 
   // payments
-  var pm=Object.keys(METHODS).map(function(k){return [METHODS[k],s.by[k].total,s.by[k].n]});var pmax=Math.max.apply(null,pm.map(function(x){return x[1]}))||1;
-  h+='<div class="card"><h3>How people pay</h3><p class="hint">Share of money collected.</p>'+pm.map(function(x){return hbar(x[0],x[1]/pmax,Math.round(x[1]/s.total*100)+"%",x[0]+": "+x[2]+" orders · "+crc(x[1]))}).join("")+(s.fee?'<p class="hint" style="margin-top:10px">PayPal fees passed on to customers: '+crc(s.fee)+'</p>':"")+'</div></div>';
+  var pm=Object.keys(METHODS).map(function(k){return [METHODS[k],s.by[k].total,s.by[k].n,(k==="paypal"||k==="cash_usd")?s.by[k].usd:null]});var pmax=Math.max.apply(null,pm.map(function(x){return x[1]}))||1;
+  h+='<div class="card"><h3>How people pay</h3><p class="hint">Share of money collected.</p>'+pm.map(function(x){return hbar(x[0],x[1]/pmax,(x[3]!=null?usd(x[3])+" · ":"")+Math.round(x[1]/s.total*100)+"%",x[0]+": "+x[2]+" orders · "+(x[3]!=null?usd(x[3])+" · ":"")+crc(x[1]))}).join("")+(s.fee?'<p class="hint" style="margin-top:10px">PayPal fees passed on to customers: '+crc(s.fee)+'</p>':"")+'</div></div>';
 
   // how customers found us
   var src={},answered=0;list.forEach(function(o){if(o.source){src[o.source]=(src[o.source]||0)+1;answered++}});
@@ -2696,7 +2708,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="32";
+var APP_VERSION="34";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
