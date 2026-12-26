@@ -352,7 +352,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">+ Expense</button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 Lock</button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v35</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v36</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -2053,6 +2053,7 @@ function renderCosts(){
 
 // --- What you buy: spending per ingredient, from the item lines on invoices and receipts
 var BUY_GROUPS=[ // first match wins; Spanish and English names as they appear on receipts
+  ["Cleaning",/jab[oó]n|b[a]?c?tex|cloro|detergent|desinfect|lavaplatos|soap|bleach/i],
   ["Condensed milk",/condensad/i],["Coconut milk",/leche de coco|coconut milk/i],["Oat milk",/avena.*(bebida|leche)|bebida.*avena|oatly|oat milk/i],["Almond milk",/(bebida|leche).*almendra|almond milk/i],
   ["Milk",/\bleche\b|\bmilk\b|lactosa/i],["Cream",/natilla|crema dulce|crema batida|whipping|nata\b/i],["Yogurt",/yogur/i],["Cheese",/queso|cheese|mozzarella|parmesan/i],["Butter",/mantequilla|butter/i],
   ["Eggs",/huevo|\beggs?\b/i],["Ice cream",/helado|ice cream/i],
@@ -2739,7 +2740,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="35";
+var APP_VERSION="36";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
