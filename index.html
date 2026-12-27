@@ -352,7 +352,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">+ Expense</button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 Lock</button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v36</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v37</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -1612,7 +1612,7 @@ function renderSales(){
     '<div class="kpis">'+
     kpi("Café",crc(s.cafe),s.cafeOrders+" order"+(s.cafeOrders===1?"":"s")+(s.cafeOrders?" · avg "+crc(s.cafe/s.cafeOrders):""))+
     kpi("Art",a.n?usd(a.usd):"—",a.n?a.n+" piece"+(a.n>1?"s":"")+" · yours "+usd(a.cafe):"no art sold")+
-    kpi("Sales in total",crc(s.total),s.by.later.n?"owed "+crc(s.by.later.total)+" (pay later)":usd(s.total/S.settings.rate))+
+    kpi("Sales in total",crc(s.cafe+a.cafe*S.settings.rate),(a.n?"café + your art share · ":"")+(s.by.later.n?"owed "+crc(s.by.later.total)+" (pay later)":usd(s.cafe/S.settings.rate+a.cafe)))+
     kpi("Service "+S.settings.servicePct+"%",crc(s.service),s.discount?"loyalty discounts −"+crc(s.discount):(s.fee?"PayPal fees "+crc(s.fee):""))+
     '</div>'+dayProfitCard(salesDay)+'<div class="cols">'+drawerCard(salesDay)+
     '<div class="card"><h3>By payment</h3><p class="hint">Check SINPE and PayPal against your phone notifications.</p><table>'+
@@ -2740,7 +2740,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="36";
+var APP_VERSION="37";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
