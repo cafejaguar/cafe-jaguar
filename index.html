@@ -352,7 +352,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">+ Expense</button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 Lock</button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v39</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v40</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -2066,7 +2066,7 @@ var BUY_GROUPS=[ // first match wins; Spanish and English names as they appear o
   ["Ham",/jam[oó]n|\bham\b/i],["Chicken",/pechuga|pollo|chicken/i],["Tuna",/at[uú]n|tuna/i],["Salmon",/salm[oó]n|salmon/i],["Beef",/res\b|carne|beef|roast/i],["Shrimp",/camar[oó]n|shrimp/i],
   ["Bread & pastries",/\bpan\b|medialuna|focaccia|croissant|baguette|bread|masa madre|sourdough/i],["Flour",/harina|flour/i],["Sugar",/az[uú]car|sugar/i],["Oats",/avena|oats/i],["Quinoa",/quinoa/i],
   ["Coffee",/caf[eé]\b|coffee|espresso/i],["Chocolate & cacao",/cacao|chocolate|cobertura|nibs/i],["Matcha",/matcha/i],["Tea",/\bt[eé]\b|tea\b|chai/i],
-  ["Olive oil",/oliva|olive/i],["Cooking oil",/aceite|\boil\b/i],["Bee pollen",/polen|pollen/i],["Honey",/\bmiel\b|honey/i],["Vanilla",/vainilla|vanilla/i],["Cinnamon",/canela|cinnamon/i],["Ginger",/jengibre|ginger/i],["Turmeric",/c[uú]rcuma|turmeric/i],
+  ["Olive oil",/oliva|olive|extra virg[ei]n/i],["Cooking oil",/aceite|\boil\b/i],["Bee pollen",/polen|pollen/i],["Honey",/\bmiel\b|honey/i],["Vanilla",/vainilla|vanilla/i],["Cinnamon",/canela|cinnamon/i],["Ginger",/jengibre|ginger/i],["Turmeric",/c[uú]rcuma|turmeric/i],
   ["Sauces",/salsa|soya|soy sauce|mostaza|mayonesa|ketchup|vinagre|vinegar|tahini|sriracha/i],["Spices",/saz[oó]n|nuez moscada|nutmeg|an[ií]s|clavo|cardamom|pimienta|pepper|paprika|comino|sal\b|salt\b/i],["Spirulina",/espirulina|spirulina/i],["Collagen",/col[aá]geno|collagen/i],
   ["Nuts & seeds",/almendra|mara[ñn][oó]n|pistach|man[ií]\b|nuez|cashew|peanut|ch[ií]a|s[eé]samo|ajonjol|seeds?\b/i],["Jam & spreads",/mermelada|nutella|dulce de leche|jam\b/i],
   ["Soda & tonic",/t[oó]nica|tonic|soda|club soda|ginger ale|ginebra/i],["Juice",/jugo|juice/i],["Water",/\bagua\b|water/i],["Ice",/hielo|\bice\b/i],["Cooking gas",/cilindro|\bgas\b/i],
@@ -2748,7 +2748,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="39";
+var APP_VERSION="40";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
