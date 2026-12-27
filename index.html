@@ -352,7 +352,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">+ Expense</button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 Lock</button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v37</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v38</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -1611,7 +1611,7 @@ function renderSales(){
     '<div class="bar">'+seg+'<button class="btn ghost" id="dprev">‹ Previous day</button><button class="btn ghost" id="dnext"'+(salesDay>=today?" disabled":"")+'>Next day ›</button>'+(salesDay!==today?'<button class="btn sec" id="dtoday">Today</button>':'<button class="btn pri" id="dclose">Close the day</button>')+'</div>'+
     '<div class="kpis">'+
     kpi("Café",crc(s.cafe),s.cafeOrders+" order"+(s.cafeOrders===1?"":"s")+(s.cafeOrders?" · avg "+crc(s.cafe/s.cafeOrders):""))+
-    kpi("Art",a.n?usd(a.usd):"—",a.n?a.n+" piece"+(a.n>1?"s":"")+" · yours "+usd(a.cafe):"no art sold")+
+    kpi("Art · your share",a.n?usd(a.cafe):"—",a.n?"of "+usd(a.usd)+" sold in total · "+a.n+" piece"+(a.n>1?"s":""):"no art sold")+
     kpi("Sales in total",crc(s.cafe+a.cafe*S.settings.rate),(a.n?"café + your art share · ":"")+(s.by.later.n?"owed "+crc(s.by.later.total)+" (pay later)":usd(s.cafe/S.settings.rate+a.cafe)))+
     kpi("Service "+S.settings.servicePct+"%",crc(s.service),s.discount?"loyalty discounts −"+crc(s.discount):(s.fee?"PayPal fees "+crc(s.fee):""))+
     '</div>'+dayProfitCard(salesDay)+'<div class="cols">'+drawerCard(salesDay)+
@@ -1643,7 +1643,7 @@ function renderSalesMonth(seg){
     '<div class="bar">'+seg+'<button class="btn ghost" id="mprev">‹ Previous month</button><button class="btn ghost" id="mnext"'+(mk>=cur?" disabled":"")+'>Next month ›</button></div>'+
     '<div class="kpis">'+
     kpi("Café",crc(s.cafe),s.cafeOrders+" orders · "+open+" open day"+(open===1?"":"s"))+
-    kpi("Art",a.n?usd(a.usd):"—",a.n?"yours "+usd(a.cafe)+" · artists "+usd(a.artistsTotal):"no art sold")+
+    kpi("Art · your share",a.n?usd(a.cafe):"—",a.n?"of "+usd(a.usd)+" sold in total · artists "+usd(a.artistsTotal):"no art sold")+
     kpi("Expenses",crc(ex),exps.length+" item"+(exps.length===1?"":"s"))+
     kpi("Café minus costs",crc(s.cafe+a.cafe*S.settings.rate-ex-staffTot),"after expenses"+(staffTot?" and staff "+crc(staffTot):"")+", incl. your art share")+
     '</div>';
@@ -2740,7 +2740,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="37";
+var APP_VERSION="38";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
