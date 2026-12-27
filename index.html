@@ -352,7 +352,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">+ Expense</button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 Lock</button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v40</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v41</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -2654,8 +2654,20 @@ async function syncNow(){
     else{setSync("wait",pendingCount()+" waiting (offline?)");clearTimeout(syncTimer);syncTimer=setTimeout(syncNow,30000)}
   }finally{syncing=false;if(syncAgain){syncAgain=false;scheduleSync()}}
 }
+// One-time clean-up (Dec 27): a cancelled olive-oil bill was counted, and two old internet bills (Oct, Nov) paid on Dec 16 were dated December.
+function fixDec27(){
+  try{if(localStorage.getItem("cj_fixDec27"))return}catch(e){}
+  var changed=false,ex=S.expenses||{};if(!Object.keys(ex).length)return;
+  var oil=ex["xm005040001040487149407207"];
+  if(oil&&!oil.deleted){oil.deleted=true;oil.note=(oil.note||"")+" [cancelled by Super Cocles, replaced by invoice 00100005040001040497]";saveExpense(oil);changed=true}
+  var fib=Object.values(ex).filter(function(e){return !e.deleted&&!e.repeat&&e.date==="2026-12-16"&&/fibra/i.test((e.vendor||"")+(e.note||""))}).sort(function(a,b){return String(a.invoice||a.id)<String(b.invoice||b.id)?-1:1});
+  fib.slice(0,2).forEach(function(e,i){e.date=i===0?"2026-10-15":"2026-11-15";e.note=(e.note||"")+" [paid Dec 16; bill for "+(i===0?"October":"November")+"]";saveExpense(e);changed=true});
+  if(changed)try{localStorage.setItem("cj_fixDec27","1")}catch(e){}
+  if(changed&&typeof renderCosts==="function"&&VIEW==="costs")renderCosts();
+}
 async function pullAll(){
   if(!DB)return;
+  setTimeout(fixDec27,4000);
   var timer=setTimeout(function(){setSync("wait","Can’t reach backup. Saving on device.")},10000);
   try{
     var rs=await DB.doc("config/reset").get();
@@ -2748,7 +2760,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="40";
+var APP_VERSION="41";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
