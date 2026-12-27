@@ -352,7 +352,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">+ Expense</button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 Lock</button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v38</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v39</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -2108,12 +2108,20 @@ function renderProfit(){
   var income=sales-disc+service,spent=exps.reduce(function(a,e){return a+e.amount},0),profit=income-spent;
   var days={};orders.forEach(function(o){days[o.day]=1});var nd=Object.keys(days).length;
   var byCat={};exps.forEach(function(e){byCat[e.cat]=(byCat[e.cat]||0)+e.amount});
+  // day pay and service shares recorded at each closing count as staff costs too
+  var crew={},pay=0;Object.keys(S.shifts||{}).filter(function(d){return d.slice(0,7)===costMonth}).sort().forEach(function(d){var pr=payroll(d);pr.people.forEach(function(x){var c=crew[x.name]=crew[x.name]||{days:0,wage:0,tips:0};c.days++;c.wage+=x.wage;c.tips+=x.tips;pay+=x.total})});
+  var staffExp=byCat.staff||0;if(pay){byCat.staff=staffExp+pay;spent+=pay;profit=income-spent}
   var cats=Object.keys(byCat).map(function(k){return [k,byCat[k]]}).sort(function(a,b){return b[1]-a[1]});var cmax=cats.length?cats[0][1]:1;
   var ingSpent=byCat.ingredients||0;
-  var h='<div class="kpis">'+kpi("Money in",crc(income),"sales "+crc(sales-disc)+" + service "+crc(service))+kpi("Money out",crc(spent),exps.length+" expenses")+
+  var h='<div class="kpis">'+kpi("Money in",crc(income),"sales "+crc(sales-disc)+" + service "+crc(service))+kpi("Money out",crc(spent),exps.length+" expenses"+(pay?" + staff pay "+crc(pay):""))+
     '<div class="kpi" style="background:'+(profit>=0?"rgba(63,90,42,.14)":"rgba(142,43,27,.12)")+'"><div class="l">'+(profit>=0?"Profit":"Loss")+'</div><div class="v" style="color:'+(profit>=0?"#3f5a2a":"#8e2b1b")+'">'+crc(profit)+'</div><div class="s">'+(income&&profit>=0?Math.round(profit/income*100)+"% of money in":(profit<0?"spent more than came in":"&nbsp;"))+'</div></div>'+
     kpi("Break-even",nd?crc(spent/nd):"–",nd?"needed per open day ("+nd+(nd===1?" day)":" days)"):"no sales yet")+'</div>';
   h+='<div class="cols"><div class="card"><h3>Where the money went</h3><p class="hint">Expenses this month by type. Monthly ones like rent are counted automatically.</p>'+(cats.length?cats.map(function(c){return hbar(expCatName(c[0]),c[1]/cmax,crc(c[1]),expCatName(c[0])+": "+crc(c[1])+" · "+Math.round(c[1]/spent*100)+"%")}).join(""):'<div class="empty" style="padding:16px">No expenses yet for '+monthName(costMonth)+'. Add them in the Expenses tab.</div>')+'</div>';
+  var cn=Object.keys(crew);
+  if(cn.length||staffExp)h+='<div class="card"><h3>Staff this month</h3><p class="hint">Day pay and service shares from each day’s closing'+(staffExp?', plus staff payments you added as expenses':'')+'.</p><table>'+
+    cn.map(function(n){var c=crew[n];return '<tr><td><b>'+esc(n)+'</b><br><span style="font-size:12.5px;color:var(--muted)">'+c.days+' day'+(c.days>1?'s':'')+' · pay '+crc(c.wage)+(c.tips?' + service '+crc(c.tips):'')+'</span></td><td class="r"><b>'+crc(c.wage+c.tips)+'</b></td></tr>'}).join("")+
+    (staffExp?'<tr><td>Added as expenses<br><span style="font-size:12.5px;color:var(--muted)">see Expenses, type Staff</span></td><td class="r"><b>'+crc(staffExp)+'</b></td></tr>':'')+
+    '<tr><td style="border-top:1px solid rgba(0,0,0,.15)"><b>Total staff</b></td><td class="r" style="border-top:1px solid rgba(0,0,0,.15)"><b>'+crc(pay+staffExp)+'</b></td></tr></table></div>';
   var cov=sales?Math.round(coveredSales/sales*100):0;
   h+='<div class="card"><h3>Ingredient check</h3><p class="hint">What your recipes say ingredients should have cost for what you sold, against what you actually spent.</p><table>'+
     '<tr><td>Should have cost (from recipes)</td><td class="r">'+crc(cogs)+'</td></tr>'+
@@ -2740,7 +2748,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="38";
+var APP_VERSION="39";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
