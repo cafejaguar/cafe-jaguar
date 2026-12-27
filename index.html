@@ -352,7 +352,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">+ Expense</button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 Lock</button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v41</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v42</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -2043,12 +2043,36 @@ function saveExpense(e){e.updatedAt=Date.now();S.expenses[e.id]=e;S.expPending[e
 
 function renderCosts(){
   var h='<h1>Costs</h1><p class="lede">What you spend, what each item costs to make, and what’s left over.</p>'+
-    '<div class="bar"><div class="seg" id="ctab">'+[["profit","Profit"],["expenses","Expenses"],["buys","Purchases"],["margins","Item margins"],["ingredients","Ingredients"]].map(function(t){return '<button data-t="'+t[0]+'" class="'+(costTab===t[0]?"on":"")+'">'+t[1]+'</button>'}).join("")+'</div>'+
-    ((costTab==="profit"||costTab==="expenses"||costTab==="margins"||costTab==="buys")?'<div class="bar" style="margin:0"><button class="btn ghost" id="cmprev" style="padding:8px 12px">‹</button><span style="font-family:var(--hand);font-size:22px;min-width:150px;text-align:center">'+monthName(costMonth)+'</span><button class="btn ghost" id="cmnext" style="padding:8px 12px">›</button></div>':'')+'</div><div id="cbody"></div>';
+    '<div class="bar"><div class="seg" id="ctab">'+[["profit","Profit"],["expenses","Expenses"],["sup","Suppliers"],["buys","Purchases"],["margins","Item margins"],["ingredients","Ingredients"]].map(function(t){return '<button data-t="'+t[0]+'" class="'+(costTab===t[0]?"on":"")+'">'+t[1]+'</button>'}).join("")+'</div>'+
+    ((costTab==="profit"||costTab==="expenses"||costTab==="margins"||costTab==="buys"||costTab==="sup")?'<div class="bar" style="margin:0"><button class="btn ghost" id="cmprev" style="padding:8px 12px">‹</button><span style="font-family:var(--hand);font-size:22px;min-width:150px;text-align:center">'+monthName(costMonth)+'</span><button class="btn ghost" id="cmnext" style="padding:8px 12px">›</button></div>':'')+'</div><div id="cbody"></div>';
   $("costpage").innerHTML=h;
   $("ctab").onclick=function(e){var b=e.target.closest("button");if(b){costTab=b.dataset.t;renderCosts()}};
   if($("cmprev")){$("cmprev").onclick=function(){costMonth=shiftMonth(costMonth,-1);renderCosts()};$("cmnext").onclick=function(){costMonth=shiftMonth(costMonth,1);renderCosts()}}
-  ({profit:renderProfit,expenses:renderExpenses,buys:renderBuys,margins:renderMargins,ingredients:renderIngredients})[costTab]();
+  ({profit:renderProfit,expenses:renderExpenses,sup:renderSuppliers,buys:renderBuys,margins:renderMargins,ingredients:renderIngredients})[costTab]();
+}
+
+// --- Suppliers: every bill, grouped by who was paid, to check by hand
+var supOpen=null;
+function expSource(e){return e.repeat?"monthly bill":e.source==="email"?"email invoice":e.source==="receipt"?"receipt photo":"typed in"}
+function renderSuppliers(){
+  var exps=expensesInMonth(costMonth),V={},tot=0;
+  exps.forEach(function(e){var v=titleCase(expVendor(e))||"No supplier set";var r=V[v]=V[v]||{t:0,list:[]};r.t+=e.amount;r.list.push(e);tot+=e.amount});
+  // same supplier, same amount within 2 days, or the same invoice number twice = worth a look
+  exps.forEach(function(e){e._dup=false});
+  Object.keys(V).forEach(function(v){var L=V[v].list;L.forEach(function(a,i){L.forEach(function(b,j){if(i>=j||a.repeat||b.repeat)return;
+    var near=Math.abs(new Date(a.date)-new Date(b.date))<=2*864e5;
+    if((near&&Math.abs(a.amount-b.amount)<=1)||(a.invoice&&a.invoice===b.invoice)){a._dup=b._dup=true;V[v].dup=true}})})});
+  var names=Object.keys(V).sort(function(a,b){return V[b].t-V[a].t}),nd=names.filter(function(n){return V[n].dup}).length;
+  var h='<div class="card"><h3>Who you paid · '+monthName(costMonth)+'</h3><p class="hint">Every bill this month, grouped by supplier. Tap a supplier to see each bill, then tap a bill to fix or delete it. '+crc(tot)+' in total.</p>'+
+    (nd?'<div class="note" style="margin:10px 0;background:rgba(142,43,27,.1);color:#8e2b1b;padding:10px 12px;border-radius:12px">⚠️ '+nd+' supplier'+(nd>1?"s have":" has")+' bills that might be counted twice (same amount within 2 days, or the same invoice number). They’re marked below.</div>':'')+
+    '<table class="supt">'+names.map(function(v){var r=V[v],open=supOpen===v;
+      var row='<tr class="click" data-v="'+esc(v)+'"><td><b>'+esc(v)+'</b>'+(r.dup?' <span class="tag" style="background:#8e2b1b;color:#fff">check</span>':'')+'<small style="display:block;color:var(--muted);font-size:12.5px">'+r.list.length+' bill'+(r.list.length>1?"s":"")+'</small></td><td class="r" style="white-space:nowrap"><b>'+crc(r.t)+'</b> '+(open?"▾":"›")+'</td></tr>';
+      if(open)row+='<tr><td colspan="2" style="background:rgba(92,58,30,.06);padding:4px 8px"><table style="font-size:13.5px">'+r.list.slice().sort(function(a,b){return a.date<b.date?-1:1}).map(function(e){
+        return '<tr class="click" data-e="'+e.id+'"'+(e._dup?' style="background:rgba(142,43,27,.12)"':'')+'><td style="white-space:nowrap">'+(e.repeat?'monthly':e.date.slice(8)+'/'+e.date.slice(5,7))+'</td><td>'+esc(noteNoVendor(e)||expCatName(e.cat)).slice(0,70)+'<small style="display:block;color:var(--muted)">'+expSource(e)+(e.invoice?' · #'+esc(String(e.invoice).slice(-8)):'')+(e._dup?' · <b style="color:#8e2b1b">possible duplicate</b>':'')+'</small></td><td class="r" style="white-space:nowrap">'+crc(e.amount)+'</td></tr>'}).join("")+'</table></td></tr>';
+      return row}).join("")+'</table></div>';
+  $("cbody").innerHTML=h;
+  Array.prototype.forEach.call(document.querySelectorAll(".supt tr.click[data-v]"),function(r){r.onclick=function(){supOpen=supOpen===r.dataset.v?null:r.dataset.v;renderSuppliers()}});
+  Array.prototype.forEach.call(document.querySelectorAll(".supt tr.click[data-e]"),function(r){r.onclick=function(ev){ev.stopPropagation();openExpense(r.dataset.e)}});
 }
 
 // --- What you buy: spending per ingredient, from the item lines on invoices and receipts
@@ -2760,7 +2784,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="41";
+var APP_VERSION="42";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
