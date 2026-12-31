@@ -367,7 +367,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">📷 <span>Expense</span></button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 <span>Lock</span></button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v54</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v55</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -2962,6 +2962,12 @@ function addDec12(){
   if(Object.keys(E).some(function(k){var e=E[k];return !e.deleted&&String(e.date).slice(0,7)==="2026-12"&&/peque[nñ]o mundo|alpemusa/i.test((e.vendor||"")+" "+(e.note||""))}))return;
   E[id]=applyShare({id:id,date:"2026-12-12",cat:"equipment",currency:"CRC",amountOrig:50000,amount:50000,vendor:"Pequeño Mundo",note:"Things for the café (about)",repeat:false,createdAt:at,updatedAt:at},"each");S.expPending[id]=true;
 }
+// One-time fix (Dec 29): the store's bill was ₡45,990 but only ₡19,240 was paid; the rest was credit from an earlier payment.
+function fixDec29(){
+  Object.keys(S.expenses).forEach(function(k){var e=S.expenses[k];
+    if(e.deleted||e.split||e.amount!==45990||e.date<"2026-12-28"||e.date>"2026-12-30"||!/tienda internacional|sensacionales|\btips\b/i.test((e.vendor||"")+" "+(e.note||"")))return;
+    e.amount=e.amountOrig=19240;e.note=(e.note?e.note+" · ":"")+"bill was ₡45,990, the rest was store credit";saveExpense(e)});
+}
 async function pullAll(){
   if(!DB)return;
   setTimeout(fixDec27,4000);
@@ -2997,7 +3003,7 @@ async function pullAll(){
     ms.docs.forEach(function(doc){var r=doc.data()||{};seenM[doc.id]=1;var l=S.cash[doc.id];
       if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.cash[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.cashPending[doc.id]=true});
     Object.keys(S.cash).forEach(function(id){if(!seenM[id])S.cashPending[id]=true});
-    [addDec30,addDec19,addDec12].forEach(function(f){try{f()}catch(e){}});
+    [addDec30,addDec19,addDec12,fixDec29].forEach(function(f){try{f()}catch(e){}});
     var sw=await DB.collection("shifts").get();var seenS={};
     sw.docs.forEach(function(doc){var r=doc.data()||{};seenS[doc.id]=1;var l=S.shifts[doc.id];
       if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.shifts[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.shiftPending[doc.id]=true});
@@ -3063,7 +3069,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="54";
+var APP_VERSION="55";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
