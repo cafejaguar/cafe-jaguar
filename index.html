@@ -37,7 +37,7 @@ header{display:flex;align-items:center;gap:14px;padding:8px 16px 8px 18px;backgr
 .brand{font-family:var(--hand);font-size:27px;letter-spacing:1px;white-space:nowrap;line-height:1;position:relative;padding-top:6px}
 .brand .g{position:relative;display:inline-block}
 .brand .g svg{position:absolute;left:50%;top:-9px;transform:translateX(-50%);width:18px;height:10px}
-nav{display:flex;gap:2px;margin-left:6px;overflow-x:auto}
+nav{display:flex;gap:2px;overflow-x:auto;min-width:0}
 nav button{padding:6px 14px;border-radius:999px;font-family:var(--hand);font-size:19px;color:#d9c4a3;white-space:nowrap}
 nav button.on{background:var(--cream);color:var(--espresso)}
 .expbtn{margin-left:auto;padding:5px 12px;border-radius:999px;background:#f3e6cd;color:var(--espresso);font-weight:800;font-size:13px;white-space:nowrap}
@@ -335,28 +335,43 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
 .view{overflow:hidden}
 #v-register{overflow:hidden}
 .buyt small{display:block;font-weight:400;font-size:12.5px;color:var(--muted);margin-top:2px}@media(max-width:640px){.buyt>tbody>tr>th:nth-child(3),.buyt>tbody>tr>td:nth-child(3):not([colspan]){display:none}}
+.cashrow{display:flex;gap:8px;padding:12px 14px 0;flex:none}
+.cashrow button{flex:1;padding:10px 8px;border-radius:12px;border:1.5px solid var(--espresso);background:rgba(251,244,230,.6);font-family:var(--hand);font-size:20px;color:var(--espresso)}
+/* Phones: every tab visible in two rows, no swiping */
+@media (max-width:820px){
+  header{flex-wrap:nowrap;gap:8px;padding-left:8px;padding-right:8px;padding-bottom:8px;position:relative;align-items:stretch}
+  header nav{order:0;flex:1;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;overflow:visible}
+  header nav button{padding:8px 2px;font-size:17px;line-height:1.1;text-align:center;border-radius:10px;background:rgba(243,230,205,.1)}
+  header nav button.on{background:var(--cream)}
+  header nav button.locked::after{content:""}
+  header .expbtn,header .lockbtn{margin:0 0 15px;border-radius:10px;padding:5px 8px;font-size:17px;line-height:1.1;text-align:center}
+  .expbtn span,.lockbtn span{display:block;font-size:10.5px;margin-top:2px}
+  header .sync{position:absolute;right:10px;bottom:5px;margin:0;gap:4px}
+  header .sync span:last-child{margin-left:0!important}
+}
 </style>
 </head>
 <body>
 <div class="app">
   <header>
-    <div class="brand" aria-label="Cafe Jaguar">CAFE JA<span class="g"><svg viewBox="0 0 18 10" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M9 1v6M3 3l2.5 5M15 3l-2.5 5"/></svg>G</span>UAR</div>
     <nav id="nav">
       <button data-v="register" class="on">Register</button>
       <button data-v="sales">Sales</button>
+      <button data-v="art">Art</button>
       <button data-v="customers">Customers</button>
       <button data-v="costs">Costs</button>
       <button data-v="insights">Insights</button>
       <button data-v="menu">Menu</button>
       <button data-v="settings">Settings</button>
     </nav>
-    <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">+ Expense</button>
-    <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 Lock</button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v44</span></div>
+    <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">📷 <span>Expense</span></button>
+    <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 <span>Lock</span></button>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v45</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
       <div class="menu">
+        <div class="cashrow"><button id="cashin">＋ Put cash in</button><button id="cashout">－ Take cash out</button></div>
         <div class="cats" id="cats"></div>
         <div class="search"><input id="q" placeholder="Search the menu…" autocomplete="off"></div>
         <div class="grid" id="grid"></div>
@@ -387,6 +402,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </section>
 
     <section class="view" id="v-sales"><div class="page" id="salespage"></div></section>
+    <section class="view" id="v-art"><div class="page" id="artpage"></div></section>
     <section class="view" id="v-customers"><div class="page" id="custpage"></div></section>
     <section class="view" id="v-costs"><div class="page" id="costpage"></div></section>
     <section class="view" id="v-insights"><div class="page" id="insightspage"></div></section>
@@ -497,13 +513,13 @@ function buildDefaultMenu(){
 var DEFAULT_SETTINGS={rate:400,servicePct:10,paypalPct:13,artPct:25,closeHour:18.5,staffSharePct:50,workers:[],loyalty:{r3:30,r7:50,r10:100,scope:"drink"},updatedAt:0};
 var DRINK_CATS=["coffee","infusions","smoothies","pleasures","mocktails","refresh"];
 var DOW=["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
-var METHODS={cash_crc:"Cash ₡",cash_usd:"Cash $",sinpe:"SINPE",paypal:"PayPal",later:"Pay later",artist:"Paid to artist"};
+var METHODS={cash_crc:"Cash ₡",cash_usd:"Cash $",sinpe:"SINPE",paypal:"PayPal",later:"Pay later",artist:"Venmo to artist"};
 var SOURCES=[["maps","Google Maps"],["passing","Walking or driving by"],["hotel","Hotel or host"],["instagram","Instagram"],["friend","A friend told them"],["rescue","Jaguar Rescue Center"],["whatsapp","WhatsApp group"],["event","An event"],["regular","Regular"],["other","Other"]];
 function sourceName(k){var x=SOURCES.find(function(s){return s[0]===k});return x?x[1]:k}
 var PART_USD={cash_usd:1,paypal:1,artist:1,later:1};
 function payParts(o){if(o.method==="split"&&o.parts)return o.parts.map(function(p){return {method:p.method,amt:p.crc+(p.fee||0)}});return [{method:o.method,amt:o.total}]}
 function partText(p,rate){return PART_USD[p.method]?usd(p.amt/(rate||S.settings.rate)):crc(p.amt)}
-function payLabel(o){if(o.method==="split"&&o.parts)return "Split: "+payParts(o).map(function(p){return METHODS[p.method].replace(/ [₡$]$/,"")+" "+partText(p,o.rate)}).join(" + ");if(o.owed&&o.owed.paid)return METHODS[o.method]+" (paid later)";return METHODS[o.method]+(o.currency==="USD"&&o.method!=="cash_usd"?" ($)":"")}
+function payLabel(o){if(o.method==="split"&&o.parts)return "Split: "+payParts(o).map(function(p){return METHODS[p.method].replace(/ [₡$]$/,"")+" "+partText(p,o.rate)}).join(" + ");if(o.owed&&o.owed.paid)return METHODS[o.method]+" (paid later)";return METHODS[o.method]+(o.currency==="USD"&&o.method!=="cash_usd"&&o.method!=="artist"?" ($)":"")}
 
 // ---------- Local storage ----------
 function lsGet(k,d){try{var v=localStorage.getItem("cj_"+k);return v?JSON.parse(v):d}catch(e){return d}}
@@ -521,6 +537,8 @@ var S={
   pending:lsGet("pending",{}),    // {dayKey:{orderId:true}}
   cfgPending:lsGet("cfgPending",{}),
   tabs:lsGet("tabs",[]),
+  cash:lsGet("cash",{}),              // {id: money put in or taken out by hand}
+  cashPending:lsGet("cashPending",{}),
   drawer:lsGet("drawer",{}),          // {dayKey: cash drawer count}
   drawerPending:lsGet("drawerPending",{}),
   shifts:lsGet("shifts",{}),          // {dayKey: who worked}
@@ -558,7 +576,7 @@ function migrateMenu5(){ // mig5: the artist gets $11.25 for each mini print
   S.menu.mig5=true;S.menu.updatedAt=Date.now();S.cfgPending.menu=true;try{localStorage.setItem("cj_menu",JSON.stringify(S.menu))}catch(e){}
 }
 migrateMenu();migrateMenu4();migrateMenu5();
-function persist(){lsSet("shifts",S.shifts);lsSet("shiftPending",S.shiftPending);lsSet("drawer",S.drawer);lsSet("drawerPending",S.drawerPending);lsSet("days",S.days);lsSet("pending",S.pending);lsSet("cfgPending",S.cfgPending);lsSet("customers",S.customers);lsSet("custPending",S.custPending);lsSet("expenses",S.expenses);lsSet("expPending",S.expPending);lsSet("ingredients",S.ingredients)}
+function persist(){lsSet("cash",S.cash);lsSet("cashPending",S.cashPending);lsSet("shifts",S.shifts);lsSet("shiftPending",S.shiftPending);lsSet("drawer",S.drawer);lsSet("drawerPending",S.drawerPending);lsSet("days",S.days);lsSet("pending",S.pending);lsSet("cfgPending",S.cfgPending);lsSet("customers",S.customers);lsSet("custPending",S.custPending);lsSet("expenses",S.expenses);lsSet("expPending",S.expPending);lsSet("ingredients",S.ingredients)}
 if(!S.settings.loyalty)S.settings.loyalty=JSON.parse(JSON.stringify(DEFAULT_SETTINGS.loyalty));
 
 // ---------- Helpers ----------
@@ -754,7 +772,7 @@ function openCustomerForm(cid,prefill,done){
 var VIEW="register";
 $("nav").addEventListener("click",function(e){var b=e.target.closest("button");if(b)show(b.dataset.v)});
 // ---------- Owner PIN lock ----------
-var LOCKED_VIEWS=["sales","customers","costs","insights","menu","settings"];
+var LOCKED_VIEWS=["sales","art","customers","costs","insights","menu","settings"];
 var unlocked=false,lastActive=Date.now(),AUTO_LOCK_MIN=15,pinFails=0,pinWaitUntil=0;
 async function hashPin(pin,salt){
   var txt="cafejaguar:"+salt+":"+pin;
@@ -784,7 +802,7 @@ function pinPad(title,sub,onDone,opts){
     if(/^\d$/.test(e.key)&&val.length<8){val+=e.key;render()}else if(e.key==="Backspace"){val=val.slice(0,-1);render()}else if(e.key==="Enter"&&val.length>=4){var v=val;val="";onDone(v,render)}};
 }
 function createPin(then){
-  pinPad("Create owner PIN","4 to 8 numbers. You’ll need it to open Sales, Customers, Costs, Insights, Menu and Settings.",function(p1){
+  pinPad("Create owner PIN","4 to 8 numbers. You’ll need it to open Sales, Art, Customers, Costs, Insights, Menu and Settings.",function(p1){
     pinPad("Repeat the PIN","Type the same PIN again to confirm.",async function(p2,rr){
       if(p1!==p2){createPinMismatch();return}
       var salt=uid();S.settings.pinSalt=salt;S.settings.pinHash=await hashPin(p1,salt);S.settings.updatedAt=Date.now();lsSet("settings",S.settings);S.cfgPending.settings=true;persist();scheduleSync();
@@ -808,6 +826,7 @@ function show(v){
   Array.prototype.forEach.call($("nav").children,function(b){b.classList.toggle("on",b.dataset.v===v)});
   Array.prototype.forEach.call(document.querySelectorAll(".view"),function(s){s.classList.toggle("on",s.id==="v-"+v)});
   if(v==="sales")renderSales();
+  if(v==="art")renderArt();
   if(v==="insights")renderInsights();
   if(v==="menu")renderMenuEditor();
   if(v==="settings")renderSettings();
@@ -917,6 +936,8 @@ $("clearbtn").addEventListener("click",function(){
 });
 $("discbtn").addEventListener("click",openDiscount);
 $("expbtn").addEventListener("click",openExpenseCapture);
+$("cashin").addEventListener("click",function(){openCash("in")});
+$("cashout").addEventListener("click",function(){openCash("out")});
 $("mobilebar").addEventListener("click",function(){$("cart").classList.add("open")});
 $("closecart").addEventListener("click",function(){$("cart").classList.remove("open")});
 
@@ -1045,7 +1066,7 @@ function openCustom(){
   var c=catById(S.cat);var def=c&&c.noService;
   modal('<h2>Custom item</h2><div class="sub">For art pieces, merch, specials, or anything not on the menu.</div>'+
     '<div class="field"><label id="cnl">Name</label><input id="cn" placeholder="e.g. Banana bread"></div>'+
-    '<div class="field" id="cartf"><label>Artist</label><input id="ca" placeholder="Who made it" list="artistlist"><datalist id="artistlist">'+knownArtists().map(function(a){return '<option value="'+esc(a)+'">'}).join("")+'</datalist></div>'+
+    '<div class="field" id="cartf"><label>Artist</label><input id="ca" placeholder="Who made it" value="'+esc(DEFAULT_ARTIST)+'" list="artistlist"><datalist id="artistlist">'+knownArtists().map(function(a){return '<option value="'+esc(a)+'">'}).join("")+'</datalist></div>'+
     '<div class="field"><label id="cpl">Price (₡)</label><input id="cp" type="text" inputmode="decimal" placeholder="0"></div>'+
     '<div class="field"><label>Category</label><select id="cc">'+S.menu.cats.map(function(x){return '<option value="'+x.id+'"'+(x.id===S.cat?" selected":"")+'>'+esc(x.name)+'</option>'}).join("")+'</select></div>'+
     '<label class="check" id="csl"><input type="checkbox" id="cs"'+(def?"":" checked")+'> Add '+S.settings.servicePct+'% service</label>'+
@@ -1099,6 +1120,7 @@ function openCheckout(){
 }
 function openCharge(pre){
   if(!S.cart.lines.length)return;
+  var artOnly=S.cart.lines.every(isArtLine),hasArt=S.cart.lines.some(isArtLine),curBefore="CRC"; // Venmo: art only, in dollars, no added fee; the money goes to the artist
   var st={cur:"CRC",kind:"cash",source:null,email:(pre&&pre.email)||"",optIn:!!(pre&&pre.optIn),oname:S.cart.label||"",ophone:""};
   var ids=cardsOf(S.cart);
   if(S.cart.custom&&/rescue/i.test(S.cart.custom.reason||""))st.source="rescue";
@@ -1127,7 +1149,8 @@ function openCharge(pre){
       (t.fee?'<div class="trow"><span>PayPal '+S.settings.paypalPct+'%</span><span>'+crc(t.fee)+'</span></div>':"")+
       '<div class="usdbig"><span>Total'+(printsUSD(S.cart.lines)&&!isUsd?"":" in "+(isUsd?"dollars":"colones"))+'</span><b>'+totalText(S.cart.lines,t.total,method(),st.cur)+'</b><small>'+(printsUSD(S.cart.lines)?'Art prints are always charged in dollars':(isUsd?crc(t.total):usd(t.usd))+' · ₡'+S.settings.rate+' per dollar')+'</small></div>'+
       '<div class="field" style="margin-top:12px'+(split?';display:none':'')+'"><label>Currency</label></div><div class="seg2" id="curseg"'+(split?' style="display:none"':'')+'><button data-cur="CRC" class="'+(!isUsd?"on":"")+'">₡ Colones</button><button data-cur="USD" class="'+(isUsd?"on":"")+'">$ Dollars</button></div>'+
-      '<div class="field" style="margin-top:10px"><label>Paid by</label></div><div class="seg2 three" id="kindseg" style="flex-wrap:wrap">'+[["cash","Cash"],["sinpe","SINPE"],["paypal","PayPal"],["split","Split"],["later","Pay later"]].map(function(k){return '<button data-k="'+k[0]+'" class="'+(st.kind===k[0]?"on":"")+'">'+k[1]+(k[0]==="paypal"?'<small>+'+S.settings.paypalPct+'%</small>':"")+'</button>'}).join("")+'</div>'+
+      '<div class="field" style="margin-top:10px"><label>Paid by</label></div><div class="seg2 three" id="kindseg" style="flex-wrap:wrap">'+[["cash","Cash"],["sinpe","SINPE"],["paypal","PayPal"]].concat(artOnly?[["artist","Venmo"]]:[]).concat([["split","Split"],["later","Pay later"]]).map(function(k){return '<button data-k="'+k[0]+'" class="'+(st.kind===k[0]?"on":"")+'">'+k[1]+(k[0]==="paypal"?'<small>+'+S.settings.paypalPct+'%</small>':k[0]==="artist"?'<small>no fee</small>':"")+'</button>'}).join("")+'</div>'+
+      (hasArt&&!artOnly?'<div style="font-size:12.5px;color:var(--muted);margin-top:6px">Venmo is for art only. To use it, charge the art as its own order.</div>':'')+
       (split?splitBox():'')+
       (later?'<div class="note" style="margin-top:12px;background:rgba(92,58,30,.08);border-radius:12px;padding:10px 12px;font-size:13.5px">They’ll come back and pay. The POS will remind you every 3 days with a WhatsApp message ready to send.</div>'+
         '<div class="field" style="margin-top:10px"><label>Their name</label><input id="owname" autocomplete="off" value="'+esc(st.oname)+'" placeholder="e.g. Laura"></div>'+
@@ -1144,8 +1167,8 @@ function openCharge(pre){
     em.oninput=function(){st.email=em.value.trim();$("ckoptwrap").style.display=st.email?"":"none";checkEmail(false)};
     em.onblur=function(){checkEmail(true)};
     $("ckoptin").onchange=function(){st.optIn=this.checked};
-    $("curseg").onclick=function(e){var b=e.target.closest("button");if(b&&b.dataset.cur!==st.cur){st.cur=b.dataset.cur;render()}};
-    $("kindseg").onclick=function(e){var b=e.target.closest("button");if(b&&b.dataset.k!==st.kind){st.kind=b.dataset.k;render()}};
+    $("curseg").onclick=function(e){var b=e.target.closest("button");if(b&&b.dataset.cur!==st.cur){if(st.kind==="artist"){toast("Venmo is always in dollars");return}st.cur=b.dataset.cur;render()}};
+    $("kindseg").onclick=function(e){var b=e.target.closest("button");if(b&&b.dataset.k!==st.kind){if(b.dataset.k==="artist"){curBefore=st.cur;st.cur="USD"}else if(st.kind==="artist")st.cur=curBefore;st.kind=b.dataset.k;render()}};
     var r=$("recv");
     if(r){r.oninput=updateChange;
       $("quick").onclick=function(e){var b=e.target.closest("button");if(b){r.value=isUsd?b.dataset.v:Number(b.dataset.v).toLocaleString("es-CR");updateChange()}}}
@@ -1567,7 +1590,8 @@ function prettyDay(d){var p=d.split("-");var x=new Date(+p[0],+p[1]-1,+p[2]);ret
 function isArtCat(cat){var c=catById(cat);return cat==="art"||!!(c&&c.usd)}
 function isArtLine(l){return isArtCat(l.cat)||l.usd!=null}
 function artPct(){var v=+S.settings.artPct;return v>=0&&v<=100?v:25}
-function itemArtist(l){if(l.artist)return l.artist;var it=itemById(l.itemId);return it&&it.artist||""}
+function itemArtist(l){if(l.artist)return l.artist;var it=itemById(l.itemId);return it&&it.artist||DEFAULT_ARTIST}
+var DEFAULT_ARTIST="Daniel Wesson";
 function knownArtists(){var a={};S.menu.items.forEach(function(i){if(i.artist)a[i.artist]=1});Object.keys(S.days).forEach(function(d){Object.keys(S.days[d]).forEach(function(k){(S.days[d][k].lines||[]).forEach(function(l){if(l.artist)a[l.artist]=1})})});return Object.keys(a).sort()}
 function orderArtCrc(o){ // colones of an order that belong to art (incl. its share of any PayPal fee)
   var pc=0;(o.lines||[]).forEach(function(l){if(isArtLine(l))pc+=lineTotal(l)});
@@ -1581,6 +1605,54 @@ function artSummary(list){
     r.pieces.push({day:o.day,ts:o.ts,name:l.name,qty:l.qty,artist:a,usd:u,mine:mine,theirs:u-mine,pct:pct,method:o.method});
     var A=r.artists[a]=r.artists[a]||{usd:0,n:0,owed:0};A.usd+=u;A.n+=l.qty;A.owed+=u-mine})});
   return r;
+}
+// Who owes whom: Venmo goes to the artist, every other payment comes to the café.
+function r2(n){return Math.round(n*100)/100}
+function artBalances(){
+  var m={};
+  Object.keys(S.days).sort().forEach(function(d){dayOrders(d).forEach(function(o){
+    if(o.voided)return;var A=artSummary([o]);if(!A.n)return;
+    var parts=o.method==="split"&&o.parts?o.parts:[{method:o.method,crc:o.total}],toArtist=parts.some(function(p){return p.method==="artist"});
+    if(!toArtist&&parts.some(function(p){return p.method==="later"}))return; // nobody has the money yet
+    var got=0;if(toArtist)got=o.method==="artist"?A.usd:parts.reduce(function(a,p){return a+(p.method==="artist"?p.crc:0)},0)/(o.rate||S.settings.rate);
+    Object.keys(A.artists).forEach(function(k){
+      if(o.artSettled&&o.artSettled[k])return;
+      var x=A.artists[k],amt=r2(got*(A.usd?x.usd/A.usd:0)-x.owed);if(!amt)return;
+      var b=m[k]=m[k]||{artist:k,toCafe:0,toArtist:0,rows:[]};if(amt>0)b.toCafe+=amt;else b.toArtist-=amt;
+      b.rows.push({o:o,amt:amt,name:A.pieces.filter(function(p){return p.artist===k}).map(function(p){return (p.qty>1?p.qty+"× ":"")+p.name}).join(", "),usd:x.usd});
+    });
+  })});
+  return Object.keys(m).sort().map(function(k){m[k].net=r2(m[k].toCafe-m[k].toArtist);return m[k]});
+}
+function balText(a,net){return net>0?a+" owes you "+usd(net):net<0?"You owe "+a+" "+usd(-net):"You’re even with "+a}
+var artMonth=dayKey(new Date()).slice(0,7);
+function renderArt(){
+  var B=artBalances(),list=ordersInMonth(artMonth).sort(function(x,y){return y.ts-x.ts}),a=artSummary(list),rows=[];
+  list.forEach(function(o){artSummary([o]).pieces.forEach(function(p){rows.push({o:o,p:p})})});
+  $("artpage").innerHTML='<h1>Art</h1><p class="lede">Art sales, your share, and who owes whom.</p>'+
+    '<div class="bar"><button class="btn pri" id="artnew" style="flex:none">+ Sell art</button></div>'+
+    '<div class="card"><h3>Settle up with artists</h3><p class="hint">Venmo goes to the artist, everything else comes to you. This is the difference for every sale you haven’t marked as settled.</p>'+
+    (B.length?B.map(function(b,i){return '<div style="border-top:1px dashed var(--line);padding:10px 0"><div style="font-family:var(--hand);font-size:23px">'+esc(balText(b.artist,b.net))+'</div><table><tr><td>Your share of Venmo sales</td><td class="r">'+usd(b.toCafe)+'</td></tr><tr><td>Artist’s share of other sales</td><td class="r">−'+usd(b.toArtist)+'</td></tr></table><div class="mrow"><button class="btn sec" data-settle="'+i+'">See sales & settle</button></div></div>'}).join(""):'<div class="empty" style="padding:12px">Nothing to settle.</div>')+'</div>'+
+    '<div class="bar"><button class="btn ghost" id="amprev" style="padding:8px 12px">‹</button><span style="font-family:var(--hand);font-size:22px;min-width:150px;text-align:center">'+monthName(artMonth)+'</span><button class="btn ghost" id="amnext" style="padding:8px 12px">›</button></div>'+
+    '<div class="kpis">'+kpi("Art sold",usd(a.usd),a.n+" piece"+(a.n===1?"":"s"))+kpi("Your share",usd(a.cafe),"")+kpi("Artists’ share",usd(a.artistsTotal),"")+'</div>'+
+    '<div class="card"><h3>Art sales</h3>'+(rows.length?'<table><tr><th>Piece</th><th class="r">Sold for</th><th class="r">Yours</th></tr>'+rows.map(function(x){var p=x.p;
+      return '<tr class="click" data-d="'+x.o.day+'" data-o="'+x.o.id+'"><td>'+(p.qty>1?p.qty+"× ":"")+esc(p.name)+'<div style="font-size:12.5px;color:var(--ink2)">'+esc(x.o.day.slice(5)+" · "+p.artist+" · "+payLabel(x.o))+(x.o.artSettled&&x.o.artSettled[p.artist]?' <span class="tag">settled</span>':'')+'</div></td><td class="r">'+usd(p.usd)+'</td><td class="r">'+usd(p.mine)+'</td></tr>'}).join("")+'</table>':'<div class="empty">No art sold this month yet.</div>')+'</div>';
+  Array.prototype.forEach.call(document.querySelectorAll("#artpage [data-settle]"),function(b){b.onclick=function(){openSettle(B[+b.dataset.settle])}});
+  Array.prototype.forEach.call(document.querySelectorAll("#artpage tr.click"),function(t){t.onclick=function(){openOrder(t.dataset.d,t.dataset.o)}});
+  $("artnew").onclick=function(){show("register");S.q="";$("q").value="";if(catById("art"))S.cat="art";renderCats();renderGrid()};
+  $("amprev").onclick=function(){artMonth=shiftMonth(artMonth,-1);renderArt()};
+  $("amnext").onclick=function(){artMonth=shiftMonth(artMonth,1);renderArt()};
+}
+function openSettle(b){
+  modal('<h2>'+esc(b.artist)+'</h2><div class="sub">Untick anything you’re not settling now. + the artist owes you, − you owe the artist.</div>'+
+    b.rows.map(function(x,i){return '<label class="check" style="border-bottom:1px dashed var(--line);padding:6px 0;margin:0"><input type="checkbox" data-st="'+i+'" checked><span style="flex:1">'+esc(x.name)+'<br><small style="color:var(--muted)">'+x.o.day.slice(5)+' · '+esc(payLabel(x.o))+' · sold '+usd(x.usd)+'</small></span><b style="font-family:var(--mono)">'+(x.amt<0?"−":"+")+usd(Math.abs(x.amt))+'</b></label>'}).join("")+
+    '<div class="usdbig"><span id="stsum"></span></div><div class="mrow"><button class="btn ghost" data-close>Back</button><button class="btn pri" id="stok2">We’re settled</button></div>');
+  function picked(){return Array.prototype.filter.call(document.querySelectorAll("[data-st]"),function(c){return c.checked}).map(function(c){return b.rows[+c.dataset.st]})}
+  function net(){return r2(picked().reduce(function(a,x){return a+x.amt},0))}
+  function draw(){$("stsum").textContent=balText(b.artist,net());$("stok2").disabled=!picked().length}
+  Array.prototype.forEach.call(document.querySelectorAll("[data-st]"),function(c){c.onchange=draw});draw();
+  $("stok2").onclick=function(){var L=picked(),t=balText(b.artist,net());confirmBox("Mark as settled?",t+". Only do this once you’ve squared it up. These sales leave the balance.","Yes, settled",function(){
+    var now=Date.now();L.forEach(function(x){x.o.artSettled=x.o.artSettled||{};x.o.artSettled[b.artist]=now;saveOrderEdit(x.o)});renderArt();toast("Settled with "+b.artist)})};
 }
 function summarize(list){
   var s={orders:0,subtotal:0,discount:0,service:0,fee:0,total:0,by:{},cashCrcIn:0,usdIn:0,crcChangeOut:0,cafe:0,cafeOrders:0,artCrc:0};
@@ -1599,7 +1671,7 @@ function artCard(a,title){
     '<table><tr><th>Piece</th><th>Artist</th><th class="r">Sold for</th><th class="r">Yours</th><th class="r">Artist</th></tr>'+
     a.pieces.map(function(p){return '<tr><td>'+(p.qty>1?p.qty+"× ":"")+esc(p.name)+(salesMode==="month"?' <span style="color:var(--muted);font-size:12px">'+p.day.slice(8)+'</span>':'')+'</td><td>'+esc(p.artist)+'</td><td class="r">'+usd(p.usd)+'</td><td class="r">'+usd(p.mine)+'</td><td class="r">'+usd(p.theirs)+'</td></tr>'}).join("")+
     '<tr><td colspan="2"><b>Total</b></td><td class="r"><b>'+usd(a.usd)+'</b></td><td class="r"><b>'+usd(a.cafe)+'</b></td><td class="r"><b>'+usd(a.artistsTotal)+'</b></td></tr></table>'+
-    '<h3 style="margin-top:16px">To pay the artists</h3><table>'+arts.map(function(k){var A=a.artists[k];return '<tr><td>'+esc(k)+'</td><td class="r">'+A.n+' piece'+(A.n>1?"s":"")+'</td><td class="r"><b>'+usd(A.owed)+'</b></td></tr>'}).join("")+'</table></div>';
+    '<h3 style="margin-top:16px">Artists’ share</h3><p class="hint">The Art tab shows who owes whom, with Venmo taken into account.</p><table>'+arts.map(function(k){var A=a.artists[k];return '<tr><td>'+esc(k)+'</td><td class="r">'+A.n+' piece'+(A.n>1?"s":"")+'</td><td class="r"><b>'+usd(A.owed)+'</b></td></tr>'}).join("")+'</table></div>';
 }
 function renderSales(){
   var today=dayKey(new Date());
@@ -1616,7 +1688,7 @@ function renderSales(){
     kpi("Service "+S.settings.servicePct+"%",crc(s.service),s.discount?"loyalty discounts −"+crc(s.discount):(s.fee?"PayPal fees "+crc(s.fee):""))+
     '</div>'+dayProfitCard(salesDay)+'<div class="cols">'+drawerCard(salesDay)+
     '<div class="card"><h3>By payment</h3><p class="hint">Check SINPE and PayPal against your phone notifications.</p><table>'+
-    Object.keys(METHODS).map(function(k){var u=(k==="paypal"||k==="cash_usd");return '<tr><td>'+METHODS[k]+'</td><td class="r">'+s.by[k].n+' orders</td><td class="r">'+(u?'<b>'+usd(s.by[k].usd)+'</b><br><span style="font-size:12px;color:var(--muted)">'+crc(s.by[k].total)+'</span>':crc(s.by[k].total))+'</td></tr>'}).join("")+'</table></div></div>'+
+    Object.keys(METHODS).map(function(k){var u=(k==="paypal"||k==="cash_usd"||k==="artist");return '<tr><td>'+METHODS[k]+'</td><td class="r">'+s.by[k].n+' orders</td><td class="r">'+(u?'<b>'+usd(s.by[k].usd)+'</b><br><span style="font-size:12px;color:var(--muted)">'+crc(s.by[k].total)+'</span>':crc(s.by[k].total))+'</td></tr>'}).join("")+'</table></div></div>'+
     owedCard()+staffCard(salesDay)+artCard(a,"Art sold")+
     '<div class="card"><h3>Orders</h3><p class="hint">Tap an order to see it or void a mistake.</p>'+
     (list.length?'<table><tr><th>Time</th><th>Items</th><th>Paid</th><th class="r">Total</th></tr>'+list.slice().reverse().map(function(o){
@@ -1630,7 +1702,7 @@ function renderSales(){
   if($("dclose"))$("dclose").onclick=function(){maybeAskDrawer(true)};
   if($("drawbtn"))$("drawbtn").onclick=function(){openDrawer(salesDay)};
   bindStaffChips($("salespage"),renderSales);bindOwed($("salespage"),renderSales);
-  Array.prototype.forEach.call(document.querySelectorAll("#salespage tr.click"),function(r){r.onclick=function(){openOrder(salesDay,r.dataset.o)}});
+  Array.prototype.forEach.call(document.querySelectorAll("#salespage tr.click"),function(r){r.onclick=function(){if(r.dataset.cash)openCashMove(r.dataset.cash);else openOrder(salesDay,r.dataset.o)}});
 }
 function bindSalesMode(){$("smode").onclick=function(e){var b=e.target.closest("[data-m]");if(!b)return;salesMode=b.dataset.m;if(salesMode==="month")salesMonth=salesDay.slice(0,7);renderSales()}}
 function renderSalesMonth(seg){
@@ -1891,16 +1963,59 @@ function bindProfitChart(B){
   pv.addEventListener("mouseleave",function(){tip.style.display="none";Array.prototype.forEach.call(pv.querySelectorAll(".hit"),function(x){x.classList.remove("on")})});
 }
 
+// ---------- Cash drawer: money put in or taken out by hand ----------
+var CASH_WHY={"in":["My own money","Change from the bank","Artist paid me","Other"],out:["Pay someone","For me","Pay the artist","Bank deposit","Other"]};
+function saveCash(m){m.updatedAt=Date.now();S.cash[m.id]=m;S.cashPending[m.id]=true;persist();scheduleSync()}
+function cashMoves(day){return Object.keys(S.cash).map(function(k){return S.cash[k]}).filter(function(m){return !m.deleted&&(!day||m.day===day)}).sort(function(a,b){return a.ts-b.ts})}
+function openCash(dir){
+  var st={cur:"CRC",why:"",amt:"",note:"",exp:""},out=dir==="out";
+  function keep(){st.amt=$("cmamt").value;st.note=$("cmnote").value;if($("cmexp"))st.exp=$("cmexp").value}
+  function render(){
+    modal('<h2>'+(out?"Take cash out":"Put cash in")+'</h2><div class="sub">'+(out?"Money leaving the drawer that isn’t change for a customer.":"Money going into the drawer that isn’t from a sale.")+'</div>'+
+      '<div class="seg2" id="cmcur"><button data-cur="CRC" class="'+(st.cur==="CRC"?"on":"")+'">₡ Colones</button><button data-cur="USD" class="'+(st.cur==="USD"?"on":"")+'">$ Dollars</button></div>'+
+      '<div class="field" style="margin-top:12px"><label>Amount</label><input id="cmamt" type="text" inputmode="'+(st.cur==="USD"?"decimal":"numeric")+'" autocomplete="off" value="'+esc(st.amt)+'" placeholder="'+(st.cur==="USD"?"e.g. 20":"e.g. 60.000")+'"></div>'+
+      '<div class="field"><label>What for?</label><div class="quick" id="cmwhy">'+CASH_WHY[dir].map(function(w){return '<button data-w="'+esc(w)+'" class="src'+(st.why===w?" on":"")+'">'+esc(w)+'</button>'}).join("")+'</div></div>'+
+      (out&&(st.why==="Pay someone"||st.why==="Other")?'<div class="field"><label>Add to Costs too?</label><select id="cmexp"><option value="">No, only the drawer</option>'+EXP_CATS.map(function(c){return '<option value="'+c[0]+'"'+(st.exp===c[0]?" selected":"")+'>Yes, as '+c[1]+'</option>'}).join("")+'</select></div>':"")+
+      '<div class="field"><label>'+(st.why==="Pay someone"?"Who did you pay?":"Note (optional)")+'</label><input id="cmnote" value="'+esc(st.note)+'" placeholder="'+(out?"e.g. Maya, cleaning":"")+'"></div>'+
+      '<div class="mrow"><button class="btn ghost" data-close>Cancel</button><button class="btn pri" id="cmok">'+(out?"Take out":"Put in")+'</button></div>');
+    $("cmcur").onclick=function(e){var b=e.target.closest("button");if(b){keep();st.cur=b.dataset.cur;render()}};
+    $("cmwhy").onclick=function(e){var b=e.target.closest("button");if(b){keep();st.why=b.dataset.w;render()}};
+    $("cmok").onclick=function(){
+      keep();var v=parseAmount(st.amt,st.cur==="USD");
+      if(!(v>0)){toast("Enter an amount");return}
+      if(!st.why){toast("Tap what it’s for");return}
+      var now=new Date(),m={id:"m"+uid(),ts:now.getTime(),day:dayKey(now),dir:dir,currency:st.cur,amount:v,why:st.why,note:st.note.trim()};
+      if(out&&st.exp&&(st.why==="Pay someone"||st.why==="Other")){m.expId="x"+uid();
+        saveExpense({id:m.expId,vendor:st.why==="Pay someone"?m.note:"",date:m.day,cat:st.exp,currency:st.cur,amountOrig:v,amount:st.cur==="USD"?Math.round(v*S.settings.rate):Math.round(v),note:(m.note?m.note+" · ":"")+"cash from drawer",repeat:false,createdAt:m.ts})}
+      saveCash(m);closeModal();toast((st.cur==="USD"?usd(v):crc(v))+(out?" taken out":" put in"));
+    };
+  }
+  render();
+}
+function cashAmt(m){return (m.dir==="out"?"−":"+")+(m.currency==="USD"?usd(m.amount):crc(m.amount))}
+function openCashMove(id){
+  var m=S.cash[id];if(!m)return;
+  modal('<h2>'+cashAmt(m)+'</h2><div class="sub">'+new Date(m.ts).toLocaleString("en-US",{weekday:"short",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})+' · '+esc(m.why)+(m.note?" · "+esc(m.note):"")+(m.expId?" · also in Costs":"")+'</div><div class="mrow"><button class="btn ghost" data-close>Close</button><button class="btn danger" id="cmdel">Delete</button></div>');
+  $("cmdel").onclick=function(){confirmBox("Delete this cash entry?","The drawer total changes back."+(m.expId?" Its expense in Costs is deleted too.":""),"Delete",function(){
+    m.deleted=true;saveCash(m);if(m.expId&&S.expenses[m.expId]){S.expenses[m.expId].deleted=true;saveExpense(S.expenses[m.expId])}renderSales();toast("Deleted")})};
+}
+
 // ---------- Cash drawer: count at closing ----------
 function drawerOpening(day){ // what was left in the drawer at the last count before this day
   var prev=Object.keys(S.drawer).filter(function(d){return d<day&&S.drawer[d]&&!S.drawer[d].deleted}).sort().pop();
-  return prev?{crc:S.drawer[prev].leftCrc||0,usd:S.drawer[prev].leftUsd||0,from:prev}:{crc:0,usd:0,from:null};
+  if(!prev)return {crc:0,usd:0,from:null};
+  var P=S.drawer[prev],r={crc:P.leftCrc||0,usd:P.leftUsd||0,from:prev};
+  // cash moved by hand after that count, and everything on days that were never counted
+  cashMoves(prev).forEach(function(m){if(m.ts>(P.at||0)){var v=m.dir==="out"?-m.amount:m.amount;if(m.currency==="USD")r.usd+=v;else r.crc+=v}});
+  for(var d=shiftDay(prev,1);d<day;d=shiftDay(d,1)){var f=drawerFlows(d);r.crc+=f.salesCrc-f.changeCrc-f.outCrc+f.moveCrc;r.usd+=f.salesUsd-f.outUsd+f.moveUsd}
+  r.usd=Math.round(r.usd*100)/100;return r;
 }
-function drawerFlows(day){
+function drawerFlows(day,untilCount){
   var paidHere=[];Object.keys(S.days).forEach(function(d){Object.keys(S.days[d]).forEach(function(k){var o=S.days[d][k];if((o.paidDay||o.day)===day)paidHere.push(o)})});
   var s=summarize(paidHere),outC=0,outU=0;
   Object.keys(S.expenses).forEach(function(k){var e=S.expenses[k];if(e.deleted||!e.fromDrawer||e.date!==day)return;if(e.currency==="USD")outU+=e.amountOrig;else outC+=e.amount});
-  return {salesCrc:s.cashCrcIn,changeCrc:s.crcChangeOut,salesUsd:Math.round(s.usdIn*100)/100,outCrc:outC,outUsd:outU};
+  var mc=0,mu=0,cut=untilCount&&S.drawer[day]&&S.drawer[day].at;cashMoves(day).forEach(function(m){if(cut&&m.ts>cut)return;var v=m.dir==="out"?-m.amount:m.amount;if(m.currency==="USD")mu+=v;else mc+=v});
+  return {moveCrc:mc,moveUsd:Math.round(mu*100)/100,salesCrc:s.cashCrcIn,changeCrc:s.crcChangeOut,salesUsd:Math.round(s.usdIn*100)/100,outCrc:outC,outUsd:outU};
 }
 function drawerDiffText(dr){
   var c=Math.round(dr.diffCrc||0),u=Math.round((dr.diffUsd||0)*100)/100;
@@ -1908,12 +2023,13 @@ function drawerDiffText(dr){
   return '<span style="color:'+(c<0||u<0?"#a33":"#3d6b35")+'">'+[c?(c>0?"+":"")+crc(c):"",u?(u>0?"+":"−")+usd(Math.abs(u)):""].filter(Boolean).join(" ")+'</span>';
 }
 function drawerCard(day){
-  var dr=S.drawer[day],f=drawerFlows(day),op=dr?{crc:dr.openCrc,usd:dr.openUsd}:drawerOpening(day);
-  var expC=op.crc+f.salesCrc-f.changeCrc-f.outCrc,expU=op.usd+f.salesUsd-f.outUsd;
+  var dr=S.drawer[day],f=drawerFlows(day,true),op=dr?{crc:dr.openCrc,usd:dr.openUsd}:drawerOpening(day);
+  var expC=op.crc+f.salesCrc-f.changeCrc-f.outCrc+f.moveCrc,expU=op.usd+f.salesUsd-f.outUsd+f.moveUsd;
   var rows='<tr><td>Started the day with</td><td class="r">'+crc(op.crc)+'</td><td class="r">'+usd(op.usd)+'</td></tr>'+
     '<tr><td>+ Cash sales</td><td class="r">'+crc(f.salesCrc)+'</td><td class="r">'+usd(f.salesUsd)+'</td></tr>'+
     (f.changeCrc?'<tr><td>− Change given in colones</td><td class="r">−'+crc(f.changeCrc)+'</td><td></td></tr>':'')+
     (f.outCrc||f.outUsd?'<tr><td>− Paid out (expenses)</td><td class="r">'+(f.outCrc?"−"+crc(f.outCrc):"")+'</td><td class="r">'+(f.outUsd?"−"+usd(f.outUsd):"")+'</td></tr>':'')+
+    cashMoves(day).map(function(m){return '<tr class="click" data-cash="'+m.id+'"><td>'+esc(m.why)+(m.note?' <span style="font-size:12.5px;color:var(--ink2)">'+esc(m.note)+'</span>':'')+(dr&&m.ts>(dr.at||0)?' <span class="tag">after the count</span>':'')+'</td><td class="r">'+(m.currency==="USD"?"":cashAmt(m))+'</td><td class="r">'+(m.currency==="USD"?cashAmt(m):"")+'</td></tr>'}).join("")+
     '<tr><td><b>Should be in the drawer</b></td><td class="r"><b>'+crc(expC)+'</b></td><td class="r"><b>'+usd(expU)+'</b></td></tr>';
   if(dr)rows+='<tr><td>Counted</td><td class="r">'+crc(dr.countedCrc)+'</td><td class="r">'+usd(dr.countedUsd)+'</td></tr>'+
     '<tr><td>Difference</td><td class="r" colspan="2">'+drawerDiffText(dr)+'</td></tr>'+
@@ -1929,7 +2045,7 @@ function openDrawer(day){
   function v(n){return n?String(n):""}
   modal('<h2>Count the drawer</h2><div class="sub">'+prettyDay(day)+'. Count the colones and dollars in the cash box.</div>'+
     '<div style="display:flex;gap:8px"><div class="field" style="flex:1"><label>Started with ₡</label><input id="dwoc" type="text" inputmode="decimal" value="'+v(op.crc)+'" placeholder="0"></div><div class="field" style="flex:1"><label>Started with $</label><input id="dwou" type="text" inputmode="decimal" value="'+v(op.usd)+'" placeholder="0"></div></div>'+
-    '<p class="hint" style="font-size:12.5px;color:var(--muted);margin:-4px 0 10px">'+(op.from&&op.from!=="saved"?"What stayed in the drawer at the last count ("+prettyDay(op.from).split(",").slice(0,2).join(",")+").":op.from==="saved"?"":"First count: type what was in the drawer this morning.")+'</p>'+
+    '<p class="hint" style="font-size:12.5px;color:var(--muted);margin:-4px 0 10px">'+(op.from&&op.from!=="saved"?"From the last count ("+prettyDay(op.from).split(",").slice(0,2).join(",")+") plus any cash in or out since.":op.from==="saved"?"":"First count: type what was in the drawer this morning.")+'</p>'+
     '<div id="dwexp" style="background:rgba(92,58,30,.08);border-radius:12px;padding:10px 12px;margin-bottom:12px;font-size:14px"></div>'+
     '<div style="display:flex;gap:8px"><div class="field" style="flex:1"><label>Counted now ₡</label><input id="dwcc" type="text" inputmode="decimal" value="'+v(dr&&dr.countedCrc)+'" placeholder="0"></div><div class="field" style="flex:1"><label>Counted now $</label><input id="dwcu" type="text" inputmode="decimal" value="'+v(dr&&dr.countedUsd)+'" placeholder="0"></div></div>'+
     '<div style="display:flex;gap:8px"><div class="field" style="flex:1"><label>Taking out ₡</label><input id="dwtc" type="text" inputmode="decimal" value="'+v(dr&&dr.takenCrc)+'" placeholder="0"></div><div class="field" style="flex:1"><label>Taking out $</label><input id="dwtu" type="text" inputmode="decimal" value="'+v(dr&&dr.takenUsd)+'" placeholder="0"></div></div>'+
@@ -1939,8 +2055,8 @@ function openDrawer(day){
     '<div class="mrow"><button class="btn ghost" data-close>Later</button><button class="btn pri" id="dwok">Save the count</button></div>');
   function calc(){
     var oc=num($("dwoc").value),ou=num($("dwou").value,true),cc=num($("dwcc").value),cu=num($("dwcu").value,true),tc=num($("dwtc").value),tu=num($("dwtu").value,true);
-    var ec=oc+f.salesCrc-f.changeCrc-f.outCrc,eu=Math.round((ou+f.salesUsd-f.outUsd)*100)/100;
-    $("dwexp").innerHTML='Started '+crc(oc)+' + '+usd(ou)+'<br>+ cash sales '+crc(f.salesCrc)+' + '+usd(f.salesUsd)+(f.changeCrc?'<br>− change given '+crc(f.changeCrc):'')+(f.outCrc||f.outUsd?'<br>− paid out '+crc(f.outCrc)+(f.outUsd?' + '+usd(f.outUsd):''):'')+'<br><b>Should be: '+crc(ec)+' + '+usd(eu)+'</b>';
+    var ec=oc+f.salesCrc-f.changeCrc-f.outCrc+f.moveCrc,eu=Math.round((ou+f.salesUsd-f.outUsd+f.moveUsd)*100)/100;
+    $("dwexp").innerHTML='Started '+crc(oc)+' + '+usd(ou)+'<br>+ cash sales '+crc(f.salesCrc)+' + '+usd(f.salesUsd)+(f.changeCrc?'<br>− change given '+crc(f.changeCrc):'')+(f.outCrc||f.outUsd?'<br>− paid out '+crc(f.outCrc)+(f.outUsd?' + '+usd(f.outUsd):''):'')+cashMoves(day).map(function(m){return '<br>'+cashAmt(m)+' '+esc(m.why)}).join("")+'<br><b>Should be: '+crc(ec)+' + '+usd(eu)+'</b>';
     var dc=cc-ec,du=Math.round((cu-eu)*100)/100,counted=$("dwcc").value.trim()||$("dwcu").value.trim();
     $("dwres").innerHTML=counted?('<b>'+(!Math.round(dc)&&!du?"✓ Matches exactly":"Difference: "+drawerDiffText({diffCrc:dc,diffUsd:du}))+'</b>'+(Math.round(dc)<0||du<0?' <span style="color:var(--muted)">(missing)</span>':(Math.round(dc)>0||du>0?' <span style="color:var(--muted)">(extra)</span>':''))+'<br>Stays in the drawer: <b>'+crc(Math.max(0,cc-tc))+' + '+usd(Math.max(0,cu-tu))+'</b>'):'Type what you count to see the difference.';
     return {openCrc:oc,openUsd:ou,salesCrc:f.salesCrc,changeCrc:f.changeCrc,salesUsd:f.salesUsd,outCrc:f.outCrc,outUsd:f.outUsd,expectedCrc:ec,expectedUsd:eu,countedCrc:cc,countedUsd:cu,diffCrc:Math.round(dc),diffUsd:du,takenCrc:tc,takenUsd:tu,leftCrc:Math.max(0,cc-tc),leftUsd:Math.round(Math.max(0,cu-tu)*100)/100};
@@ -1972,7 +2088,7 @@ function maybeAskDrawer(force){
         '<label class="check" style="margin-top:8px"><input type="checkbox" id="nobody"'+(p.answered?" checked":"")+'> Just me today</label>')+
       '<h3 style="margin:16px 0 6px">2. The cash drawer</h3>'+
       (dr?'<p class="hint">Counted. Stays in the drawer: <b>'+crc(dr.leftCrc)+'</b>'+(dr.leftUsd?' + <b>'+usd(dr.leftUsd)+'</b>':'')+'</p>':
-      '<div style="background:rgba(92,58,30,.08);border-radius:12px;padding:10px 12px;font-size:14px">Should be in the drawer: <b>'+crc(op.crc+f.salesCrc-f.changeCrc-f.outCrc)+'</b>'+((op.usd+f.salesUsd)?' and <b>'+usd(op.usd+f.salesUsd-f.outUsd)+'</b>':'')+'</div>')+
+      '<div style="background:rgba(92,58,30,.08);border-radius:12px;padding:10px 12px;font-size:14px">Should be in the drawer: <b>'+crc(op.crc+f.salesCrc-f.changeCrc-f.outCrc+f.moveCrc)+'</b>'+((op.usd+f.salesUsd+f.moveUsd)?' and <b>'+usd(op.usd+f.salesUsd-f.outUsd+f.moveUsd)+'</b>':'')+'</div>')+
       '<div class="mrow"><button class="btn ghost" id="asklater">'+(dr?"Done":"Later")+'</button>'+(dr?'':'<button class="btn pri" id="askdw">Count the drawer</button>')+'</div>');
     bindStaffChips($("modal"),draw);
     if($("nobody"))$("nobody").onchange=function(){if(this.checked)markNobody(today);else{delete S.shifts[today];S.shiftPending[today]=true;persist()}};
@@ -1997,7 +2113,7 @@ function openOrder(day,id){
     (o.change>0?'<tr><td>Change given</td><td class="r">'+crc(o.change)+'</td></tr>':"")+'</table>'+
     '<div class="mrow"><button class="btn ghost" data-close>Close</button><button class="btn sec" id="rbtn">'+(o.email?"Resend receipt":"Email receipt")+'</button><button class="btn danger" id="vbtn">'+(o.voided?"Restore order":"Void order")+'</button></div>');
   $("rbtn").onclick=function(){openReceipt(o)};
-  $("vbtn").onclick=function(){o.voided=!o.voided;o.updatedAt=Date.now();(S.pending[day]=S.pending[day]||{})[id]=true;persist();scheduleSync();closeModal();renderSales();toast(o.voided?"Order voided":"Order restored")};
+  $("vbtn").onclick=function(){o.voided=!o.voided;o.updatedAt=Date.now();(S.pending[day]=S.pending[day]||{})[id]=true;persist();scheduleSync();closeModal();if(VIEW==="art")renderArt();else renderSales();toast(o.voided&&o.artSettled?"Voided. Careful: this art was already settled with the artist":o.voided?"Order voided":"Order restored")};
 }
 
 // ---------- Customers ----------
@@ -2593,7 +2709,7 @@ function renderSettings(){
     '<div class="card" style="max-width:520px"><h3>Employees</h3><p class="hint">People you pay by the day. At closing the POS asks who worked and what share of the service they get that day.</p>'+
       ((st.workers||[]).length?'<table>'+st.workers.map(function(w){return '<tr><td><span style="font-family:var(--hand);font-size:19px">'+esc(w.name)+'</span></td><td class="r">'+crc(w.wage)+' a day</td><td style="text-align:right"><button class="linkbtn" data-editwk="'+w.id+'">Edit</button></td></tr>'}).join("")+'</table>':'')+
       '<div class="mrow"><button class="btn ghost" id="saddwk">+ Add employee</button></div></div>'+
-    '<div class="card" style="max-width:520px"><h3>Owner PIN</h3><p class="hint">'+(hasPin()?"Sales, Customers, Costs, Insights, Menu and Settings need your PIN. They lock again after "+AUTO_LOCK_MIN+" minutes without use, or when you tap Lock.":"No PIN yet.")+'</p><div class="mrow"><button class="btn ghost" id="spin">'+(hasPin()?"Change PIN":"Create PIN")+'</button>'+(hasPin()?'<button class="btn ghost" id="slock">Lock now</button>':'')+'</div></div>'+
+    '<div class="card" style="max-width:520px"><h3>Owner PIN</h3><p class="hint">'+(hasPin()?"Sales, Art, Customers, Costs, Insights, Menu and Settings need your PIN. They lock again after "+AUTO_LOCK_MIN+" minutes without use, or when you tap Lock.":"No PIN yet.")+'</p><div class="mrow"><button class="btn ghost" id="spin">'+(hasPin()?"Change PIN":"Create PIN")+'</button>'+(hasPin()?'<button class="btn ghost" id="slock">Lock now</button>':'')+'</div></div>'+
     '<div class="card" style="max-width:520px"><h3>Staff PINs</h3><p class="hint">Everyone who runs the POS gets their own PIN. It’s used to approve custom discounts, and the receipt and sales record show who gave each one. Your owner PIN works too. Staff PINs don’t open the owner area.</p>'+
       ((S.settings.staff||[]).length?'<table>'+S.settings.staff.map(function(p){return '<tr><td><span style="font-family:var(--hand);font-size:19px">'+esc(p.name)+'</span></td><td style="text-align:right"><button class="linkbtn" data-rmstaff="'+p.id+'">Remove</button></td></tr>'}).join("")+'</table>':'')+
       '<div class="mrow"><button class="btn ghost" id="saddstaff">+ Add person</button></div></div>'+
@@ -2640,7 +2756,7 @@ function renderSettings(){
 // ---------- Cloud sync (claude db) ----------
 var DB=null,syncTimer=null,syncing=false,syncAgain=false,cloudState="local";
 function setSync(state,txt){cloudState=state;$("syncdot").className="dot"+(state==="ok"?" ok":state==="wait"?" wait":"");$("synctxt").textContent=txt}
-function pendingCount(){var n=Object.keys(S.shiftPending||{}).length+Object.keys(S.drawerPending||{}).length+Object.keys(S.custPending).length+Object.keys(S.expPending).length+(S.cfgPending.ingredients?1:0);Object.keys(S.pending).forEach(function(d){n+=Object.keys(S.pending[d]).length});return n+(S.cfgPending.menu?1:0)+(S.cfgPending.settings?1:0)}
+function pendingCount(){var n=Object.keys(S.cashPending||{}).length+Object.keys(S.shiftPending||{}).length+Object.keys(S.drawerPending||{}).length+Object.keys(S.custPending).length+Object.keys(S.expPending).length+(S.cfgPending.ingredients?1:0);Object.keys(S.pending).forEach(function(d){n+=Object.keys(S.pending[d]).length});return n+(S.cfgPending.menu?1:0)+(S.cfgPending.settings?1:0)}
 function refreshSyncLabel(){
   var n=pendingCount();
   if(!DB){setSync("local",n?"Saved on this device":"Saved on this device");return}
@@ -2670,6 +2786,8 @@ async function syncNow(){
     for(var j=0;j<cids.length;j++){var c=S.customers[cids[j]];if(c){var ver=c.updatedAt;await DB.collection("customers").doc(c.id).set(c);if(S.customers[c.id].updatedAt===ver)delete S.custPending[c.id]}else delete S.custPending[cids[j]];persist()}
     var eids=Object.keys(S.expPending);
     for(var j2=0;j2<eids.length;j2++){var ex=S.expenses[eids[j2]];if(ex){var ev=ex.updatedAt;await DB.collection("expenses").doc(ex.id).set(ex);if(S.expenses[ex.id].updatedAt===ev)delete S.expPending[ex.id]}else delete S.expPending[eids[j2]];persist()}
+    var mks=Object.keys(S.cashPending);
+    for(var j5=0;j5<mks.length;j5++){var mv=S.cash[mks[j5]];if(mv){var mvv=mv.updatedAt;await DB.collection("cash").doc(mv.id).set(mv);if(S.cash[mv.id].updatedAt===mvv)delete S.cashPending[mv.id]}else delete S.cashPending[mks[j5]];persist()}
     var sks=Object.keys(S.shiftPending);
     for(var j4=0;j4<sks.length;j4++){var sh=S.shifts[sks[j4]];if(sh){var sv2=sh.updatedAt;await DB.collection("shifts").doc(sks[j4]).set(sh);if(S.shifts[sks[j4]].updatedAt===sv2)delete S.shiftPending[sks[j4]]}else delete S.shiftPending[sks[j4]];persist()}
     var dks=Object.keys(S.drawerPending);
@@ -2693,6 +2811,13 @@ function fixDec27(){
   fib.slice(0,2).forEach(function(e,i){e.date=i===0?"2026-10-15":"2026-11-15";e.note=(e.note||"")+" [paid Dec 16; bill for "+(i===0?"October":"November")+"]";saveExpense(e);changed=true});
   if(changed)try{localStorage.setItem("cj_fixDec27","1")}catch(e){}
   if(changed&&typeof renderCosts==="function"&&VIEW==="costs")renderCosts();
+}
+// One-time entry (Dec 30): a purchase the owner asked to have written down. Runs after the backup is read, so it is added once.
+function addDec30(){
+  var id="xmdec30vegansnickers",E=S.expenses,at=1798682130000;if(E[id]||!Object.keys(E).length)return;
+  if(Object.keys(E).some(function(k){var e=E[k];return !e.deleted&&e.date==="2026-12-30"&&e.amount===24000}))return;
+  E[id]={id:id,date:"2026-12-30",cat:"ingredients",currency:"CRC",amountOrig:24000,amount:24000,note:"Vegan Snickers (₡4,000 of it from the cash drawer)",repeat:false,createdAt:at,updatedAt:at};S.expPending[id]=true;
+  S.cash.mdec30snickers={id:"mdec30snickers",ts:new Date(2026,11,30,12).getTime(),day:"2026-12-30",dir:"out",currency:"CRC",amount:4000,why:"Pay someone",note:"Vegan Snickers",updatedAt:at};S.cashPending.mdec30snickers=true;
 }
 async function pullAll(){
   if(!DB)return;
@@ -2725,6 +2850,11 @@ async function pullAll(){
     es.docs.forEach(function(doc){var r=doc.data()||{};seenE[doc.id]=1;var l=S.expenses[doc.id];
       if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.expenses[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.expPending[doc.id]=true});
     Object.keys(S.expenses).forEach(function(id){if(!seenE[id])S.expPending[id]=true});
+    var ms=await DB.collection("cash").get();var seenM={};
+    ms.docs.forEach(function(doc){var r=doc.data()||{};seenM[doc.id]=1;var l=S.cash[doc.id];
+      if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.cash[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.cashPending[doc.id]=true});
+    Object.keys(S.cash).forEach(function(id){if(!seenM[id])S.cashPending[id]=true});
+    addDec30();
     var sw=await DB.collection("shifts").get();var seenS={};
     sw.docs.forEach(function(doc){var r=doc.data()||{};seenS[doc.id]=1;var l=S.shifts[doc.id];
       if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.shifts[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.shiftPending[doc.id]=true});
@@ -2789,7 +2919,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="44";
+var APP_VERSION="45";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
