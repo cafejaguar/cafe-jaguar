@@ -335,6 +335,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
 .view{overflow:hidden}
 #v-register{overflow:hidden}
 .buyt small{display:block;font-weight:400;font-size:12.5px;color:var(--muted);margin-top:2px}@media(max-width:640px){.buyt>tbody>tr>th:nth-child(3),.buyt>tbody>tr>td:nth-child(3):not([colspan]){display:none}}
+#salespage .card:not(.pv){overflow-x:auto}
 .cashrow{display:flex;gap:8px;padding:12px 14px 0;flex:none}
 .cashrow button{flex:1;padding:10px 8px;border-radius:12px;border:1.5px solid var(--espresso);background:rgba(251,244,230,.6);font-family:var(--hand);font-size:20px;color:var(--espresso)}
 /* Phones: every tab visible in two rows, no swiping */
@@ -366,7 +367,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">📷 <span>Expense</span></button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 <span>Lock</span></button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v47</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v48</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -578,6 +579,40 @@ function migrateMenu5(){ // mig5: the artist gets $11.25 for each mini print
 migrateMenu();migrateMenu4();migrateMenu5();
 function persist(){lsSet("cash",S.cash);lsSet("cashPending",S.cashPending);lsSet("shifts",S.shifts);lsSet("shiftPending",S.shiftPending);lsSet("drawer",S.drawer);lsSet("drawerPending",S.drawerPending);lsSet("days",S.days);lsSet("pending",S.pending);lsSet("cfgPending",S.cfgPending);lsSet("customers",S.customers);lsSet("custPending",S.custPending);lsSet("expenses",S.expenses);lsSet("expPending",S.expPending);lsSet("ingredients",S.ingredients)}
 if(!S.settings.loyalty)S.settings.loyalty=JSON.parse(JSON.stringify(DEFAULT_SETTINGS.loyalty));
+
+// ---------- Dollars: two rates ----------
+// S.settings.rate is what customers are charged. fxFor(day) is what a dollar was really worth that day, used for costs, profit and art share.
+var FX_FALLBACK=445,FX=lsGet("fx",{});
+function fxFor(day){var ks=Object.keys(FX).sort(),best=null;for(var i=0;i<ks.length;i++){if(ks[i]<=day)best=ks[i];else break}best=best||ks[0];return best?FX[best]:FX_FALLBACK}
+function fxGain(o,real){ // colones a sale was really worth beyond the charge rate (café part only; art is valued on its own)
+  if(o.voided)return 0;var rt=o.rate||S.settings.rate,d=real-rt,artU=orderArtCrc(o)/rt;
+  if(o.method==="cash_usd")return ((o.received||o.total/rt)-artU)*d;
+  if(o.method==="paypal")return (o.total/rt-artU)*d;
+  if(o.method==="sinpe")return -artU*d; // art charged in colones at the lower rate
+  if(o.method==="split"&&o.parts){var u=0;o.parts.forEach(function(x){if(/cash_usd|paypal|artist/.test(x.method)||(x.method==="later"&&artistDebt(o)))u+=(x.crc+(x.fee||0))/rt});return (u-artU)*d}
+  return 0;
+}
+function moneyIn(list){ // what came in for the café: sales as charged, your art share and the extra your dollars are worth
+  var s=summarize(list),art=0,fx=0;list.forEach(function(o){if(o.voided)return;var real=fxFor(o.day);art+=artSummary([o]).cafe*real;fx+=fxGain(o,real)});
+  return {cafe:s.cafe,art:Math.round(art),fx:Math.round(fx),total:Math.round(s.cafe+art+fx)};
+}
+function repriceUsdExpenses(){ // dollar costs saved at the charge rate get the real rate of their day, once
+  Object.keys(S.expenses).forEach(function(k){var e=S.expenses[k];if(e.deleted||e.currency!=="USD"||e.fx||!FX[e.date]||!(e.amountOrig>0))return;
+    if(e.amount!==Math.round(e.amountOrig*S.settings.rate))return;e.fx=FX[e.date];e.amount=Math.round(e.amountOrig*e.fx);saveExpense(e)});
+}
+async function loadFx(){ // daily market rate, one small file per day, kept on the device
+  var today=dayKey(new Date()),want={};want[today]=1;want[shiftDay(today,-1)]=1;
+  Object.keys(S.days).forEach(function(d){want[d]=1});Object.keys(S.expenses).forEach(function(k){var e=S.expenses[k];if(e.currency==="USD"&&!e.deleted&&e.date)want[e.date]=1});
+  var L=Object.keys(want).filter(function(d){return /^\d{4}-\d\d-\d\d$/.test(d)&&d<=today&&d>="2024-03-06"&&!FX[d]}).sort().reverse().slice(0,60),got=0;
+  for(var i=0;i<L.length;i++){try{
+    var res=await fetch("https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@"+L[i].split("-").map(Number).join(".")+"/v1/currencies/usd.min.json");
+    if(!res.ok)continue;var v=(await res.json()).usd.crc;if(v>250&&v<1000){FX[L[i]]=Math.round(v*100)/100;got++}
+  }catch(e){if(!navigator.onLine)break}}
+  if(got)lsSet("fx",FX);
+  repriceUsdExpenses();
+  if(got&&(VIEW==="sales"||VIEW==="costs")&&!$("scrim").classList.contains("on"))show(VIEW);
+}
+setTimeout(loadFx,9000);setInterval(loadFx,6*3600*1000);
 
 // ---------- Helpers ----------
 function $(id){return document.getElementById(id)}
@@ -1678,13 +1713,13 @@ function renderSales(){
   var seg='<div class="seg" id="smode"><button data-m="day" class="'+(salesMode==="day"?"on":"")+'">Day</button><button data-m="month" class="'+(salesMode==="month"?"on":"")+'">Month</button><button data-m="profit" class="'+(salesMode==="profit"?"on":"")+'">Profit</button></div>';
   if(salesMode==="month"){renderSalesMonth(seg);return}
   if(salesMode==="profit"){renderSalesProfit(seg);return}
-  var list=dayOrders(salesDay),s=summarize(list),a=artSummary(list);
+  var list=dayOrders(salesDay),s=summarize(list),a=artSummary(list),mi=moneyIn(list);
   var h='<h1>Sales</h1><p class="lede">'+prettyDay(salesDay)+(salesDay===today?" · today":"")+'</p>'+
     '<div class="bar">'+seg+'<button class="btn ghost" id="dprev">‹ Previous day</button><button class="btn ghost" id="dnext"'+(salesDay>=today?" disabled":"")+'>Next day ›</button>'+(salesDay!==today?'<button class="btn sec" id="dtoday">Today</button>':'<button class="btn pri" id="dclose">Close the day</button>')+'</div>'+
     '<div class="kpis">'+
     kpi("Café",crc(s.cafe),s.cafeOrders+" order"+(s.cafeOrders===1?"":"s")+(s.cafeOrders?" · avg "+crc(s.cafe/s.cafeOrders):""))+
     kpi("Art · your share",a.n?usd(a.cafe):"—",a.n?"of "+usd(a.usd)+" sold in total · "+a.n+" piece"+(a.n>1?"s":""):"no art sold")+
-    kpi("Sales in total",crc(s.cafe+a.cafe*S.settings.rate),(a.n?"café + your art share · ":"")+(s.by.later.n?"owed "+crc(s.by.later.total)+" (pay later)":usd(s.cafe/S.settings.rate+a.cafe)))+
+    kpi("Sales in total",crc(mi.total),(a.n?"café + your art share · ":"")+(mi.fx?"dollar difference "+crc(mi.fx)+" · ":"")+(s.by.later.n?"owed "+crc(s.by.later.total)+" (pay later)":usd(mi.total/fxFor(salesDay))))+
     kpi("Service "+S.settings.servicePct+"%",crc(s.service),s.discount?"loyalty discounts −"+crc(s.discount):(s.fee?"PayPal fees "+crc(s.fee):""))+
     '</div>'+dayProfitCard(salesDay)+'<div class="cols">'+drawerCard(salesDay)+
     '<div class="card"><h3>By payment</h3><p class="hint">Check SINPE and PayPal against your phone notifications.</p><table>'+
@@ -1709,7 +1744,7 @@ function bindSalesMode(){$("smode").onclick=function(e){var b=e.target.closest("
 function renderSalesMonth(seg){
   var mk=salesMonth,cur=dayKey(new Date()).slice(0,7),days=Object.keys(S.days).filter(function(d){return d.slice(0,7)===mk}).sort();
   var list=[];days.forEach(function(d){list=list.concat(dayOrders(d))});
-  var s=summarize(list),a=artSummary(list),exps=expensesInMonth(mk),ex=exps.reduce(function(x,e){return x+e.amount},0);
+  var s=summarize(list),a=artSummary(list),mi=moneyIn(list),exps=expensesInMonth(mk),ex=exps.reduce(function(x,e){return x+e.amount},0);
   var open=days.filter(function(d){return dayOrders(d).some(function(o){return !o.voided})}).length;
   var staff={},staffTot=0;Object.keys(S.shifts).filter(function(d){return d.slice(0,7)===mk}).forEach(function(d){payroll(d).people.forEach(function(p){var x=staff[p.name]=staff[p.name]||{days:0,wage:0,tips:0};x.days++;x.wage+=p.wage;x.tips+=p.tips;staffTot+=p.total})});
   var h='<h1>Sales</h1><p class="lede">'+monthName(mk)+(mk===cur?" · so far":"")+'</p>'+
@@ -1718,13 +1753,16 @@ function renderSalesMonth(seg){
     kpi("Café",crc(s.cafe),s.cafeOrders+" orders · "+open+" open day"+(open===1?"":"s"))+
     kpi("Art · your share",a.n?usd(a.cafe):"—",a.n?"of "+usd(a.usd)+" sold in total · artists "+usd(a.artistsTotal):"no art sold")+
     kpi("Expenses",crc(ex),exps.length+" item"+(exps.length===1?"":"s"))+
-    kpi("Café minus costs",crc(s.cafe+a.cafe*S.settings.rate-ex-staffTot),"after expenses"+(staffTot?" and staff "+crc(staffTot):"")+", incl. your art share")+
+    kpi("Left for you",crc(mi.total-ex-staffTot),"after expenses and staff")+
     '</div>';
-  h+='<div class="card"><h3>Day by day</h3><p class="hint">Tap a day to open it.</p>'+(days.length?'<table><tr><th>Day</th><th class="r">Orders</th><th class="r">Café</th><th class="r">Art</th><th class="r">Drawer</th></tr>'+days.map(function(d){
+  function mr(l,v,b){return '<tr><td>'+(b?'<b>'+l+'</b>':l)+'</td><td class="r">'+(b?'<b>'+v+'</b>':v)+'</td></tr>'}
+  h+='<div class="card"><h3>How it adds up</h3><table>'+mr("Café sales, as charged",crc(mi.cafe))+(mi.fx?mr('Dollar difference<div style="font-size:12.5px;color:var(--muted)">you charge ₡'+S.settings.rate+' per dollar, but it’s worth more</div>',(mi.fx<0?"":"+ ")+crc(mi.fx)):"")+
+    mr("− Expenses",crc(ex))+(staffTot?mr("− Staff",crc(staffTot)):"")+mr("Left from the café",crc(mi.cafe+mi.fx-ex-staffTot),1)+(a.n?mr("+ Your art share · "+usd(a.cafe),crc(mi.art)):"")+mr("Left for you",crc(mi.total-ex-staffTot),1)+'</table><p class="hint" style="margin-top:8px">Your dollars count at the real rate of each day (now ₡'+fxFor(dayKey(new Date()))+').</p></div>';
+  h+='<div class="card"><h3>Day by day</h3><p class="hint">Tap a day to open it.</p><div style="overflow-x:auto">'+(days.length?'<table><tr><th>Day</th><th class="r">Orders</th><th class="r">Café</th><th class="r">Art</th><th class="r">Drawer</th></tr>'+days.map(function(d){
       var L=dayOrders(d),ss=summarize(L),aa=artSummary(L),dr=S.drawer[d];if(!ss.orders&&!dr)return "";
       var p=d.split("-"),lab=new Date(+p[0],+p[1]-1,+p[2]).toLocaleDateString("en-US",{weekday:"short",day:"numeric"});
       return '<tr class="click" data-d="'+d+'"><td>'+lab+'</td><td class="r">'+ss.orders+'</td><td class="r">'+crc(ss.cafe)+'</td><td class="r">'+(aa.n?usd(aa.usd):"")+'</td><td class="r">'+(dr?drawerDiffText(dr):'<span style="color:var(--muted)">not counted</span>')+'</td></tr>'}).join("")+
-    '<tr><td><b>Total</b></td><td class="r"><b>'+s.orders+'</b></td><td class="r"><b>'+crc(s.cafe)+'</b></td><td class="r"><b>'+(a.n?usd(a.usd):"")+'</b></td><td></td></tr></table>':'<div class="empty">No sales this month.</div>')+'</div>';
+    '<tr><td><b>Total</b></td><td class="r"><b>'+s.orders+'</b></td><td class="r"><b>'+crc(s.cafe)+'</b></td><td class="r"><b>'+(a.n?usd(a.usd):"")+'</b></td><td></td></tr></table>':'<div class="empty">No sales this month.</div>')+'</div></div>';
   var sn=Object.keys(staff);
   if(sn.length)h+='<div class="card"><h3>Staff</h3><table><tr><th></th><th class="r">Days</th><th class="r">Day pay</th><th class="r">Service share</th><th class="r">Total</th></tr>'+sn.map(function(n){var x=staff[n];return '<tr><td>'+esc(n)+'</td><td class="r">'+x.days+'</td><td class="r">'+crc(x.wage)+'</td><td class="r">'+crc(x.tips)+'</td><td class="r"><b>'+crc(x.wage+x.tips)+'</b></td></tr>'}).join("")+'</table></div>';
   h+=artCard(a,"Art sold in "+monthName(mk).split(" ")[0]);
@@ -1868,16 +1906,16 @@ function fixedPerDay(mk){ // monthly bills (rent, internet, water…) spread eve
   return t/daysInMonth(mk);
 }
 function profitDay(d){
-  var L=dayOrders(d),s=summarize(L),a=artSummary(L),rate=S.settings.rate;
+  var L=dayOrders(d),s=summarize(L),mi=moneyIn(L);
   var oneoff=0;Object.keys(S.expenses).forEach(function(k){var e=S.expenses[k];if(!e.deleted&&!e.repeat&&e.date===d)oneoff+=e.amount});
-  var fixed=fixedPerDay(d.slice(0,7)),staff=payroll(d).total,art=Math.round(a.cafe*rate);
-  var income=s.cafe+art,cost=oneoff+fixed+staff;
-  return {cafe:s.cafe,art:art,oneoff:oneoff,fixed:fixed,staff:staff,income:income,cost:cost,result:income-cost,orders:s.orders};
+  var fixed=fixedPerDay(d.slice(0,7)),staff=payroll(d).total,art=mi.art;
+  var income=mi.total,cost=oneoff+fixed+staff;
+  return {cafe:s.cafe,art:art,fx:mi.fx,oneoff:oneoff,fixed:fixed,staff:staff,income:income,cost:cost,result:income-cost,orders:s.orders};
 }
 function profitStart(){ // the first day with a sale
   var ds=Object.keys(S.days).filter(function(d){return dayOrders(d).some(function(o){return !o.voided})}).sort();return ds[0]||dayKey(new Date());
 }
-function sumP(list){var r={cafe:0,art:0,oneoff:0,fixed:0,staff:0,income:0,cost:0,result:0,orders:0,days:list.length};list.forEach(function(x){Object.keys(x).forEach(function(k){if(k in r&&k!=="days")r[k]+=x[k]})});return r}
+function sumP(list){var r={cafe:0,art:0,fx:0,oneoff:0,fixed:0,staff:0,income:0,cost:0,result:0,orders:0,days:list.length};list.forEach(function(x){Object.keys(x).forEach(function(k){if(k in r&&k!=="days")r[k]+=x[k]})});return r}
 function profitBuckets(range){
   var today=dayKey(new Date()),start=profitStart(),out=[];
   function lab(d,o){var p=d.split("-");return new Date(+p[0],+p[1]-1,+p[2]).toLocaleDateString("en-US",o)}
@@ -1926,7 +1964,7 @@ function profitTip(b){
   function r(l,v,bold){return '<div class="pr"'+(bold?' style="font-weight:700"':'')+'><span>'+l+'</span><span>'+v+'</span></div>'}
   var m=b.income>0?Math.round(b.result/b.income*100):null;
   return '<b>'+esc(b.title)+'</b>'+(b.closed?'<div style="color:var(--muted)">No sales (closed)</div>':'')+
-    r('Café sales',crc(b.cafe))+(b.art?r('+ Your art share',crc(b.art)):'')+r('<span style="color:var(--inc)">■</span> Income',crc(b.income),true)+
+    r('Café sales',crc(b.cafe))+(b.art?r('+ Your art share',crc(b.art)):'')+(b.fx?r('+ Dollar difference',crc(b.fx)):'')+r('<span style="color:var(--inc)">■</span> Income',crc(b.income),true)+
     r('Purchases & bills',crc(b.oneoff))+r('Rent, internet, water…',crc(b.fixed))+(b.staff?r('Staff',crc(b.staff)):'')+r('<span style="color:var(--cost)">■</span> Costs',crc(b.cost),true)+
     '<div style="border-top:1px solid var(--line);margin:4px 0"></div>'+r('Result',crc(b.result),true)+(m!=null?r('Margin',m+'%'):'');
 }
@@ -1965,7 +2003,7 @@ function renderSalesProfit(seg){
   var m=T.income>0?Math.round(T.result/T.income*100):0,word={day:"last "+B.length+" days",week:"last "+B.length+" weeks",month:"last "+B.length+" months"}[profitRange];
   var h='<h1>Sales</h1><p class="lede">Profit · '+word+'</p>'+
     '<div class="bar">'+seg+'<div class="seg" id="prange"><button data-r="day" class="'+(profitRange==="day"?"on":"")+'">Days</button><button data-r="week" class="'+(profitRange==="week"?"on":"")+'">Weeks</button><button data-r="month" class="'+(profitRange==="month"?"on":"")+'">Months</button></div></div>'+
-    '<div class="kpis">'+kpi("Income",crc(T.income),"café sales + your art share")+kpi("Costs",crc(T.cost),"purchases, bills, rent & staff")+
+    '<div class="kpis">'+kpi("Income",crc(T.income),"café, your art share, dollars at the real rate")+kpi("Costs",crc(T.cost),"purchases, bills, rent & staff")+
     kpi("Result",crc(T.result),T.result>=0?"what you kept":"spent more than came in")+kpi("Margin",T.income>0?m+"%":"—","of every ₡100 that came in")+'</div>'+
     '<div class="card pv" id="pv"><h3>Income vs costs</h3><p class="hint">'+(profitRange==="day"?"Tap a day to see everything you spent on it.":"Tap a bar to see the breakdown.")+' Rent, internet and water are spread evenly over every day of the month, closed days too, so each day carries its share.</p>'+
     '<div class="lg"><span><i style="background:var(--inc)"></i>Income</span><span><i style="background:var(--cost)"></i>Costs</span><span><i class="ln"></i>Result</span></div>'+
@@ -2014,7 +2052,7 @@ function openCash(dir){
       if(!st.why){toast("Tap what it’s for");return}
       var now=new Date(),m={id:"m"+uid(),ts:now.getTime(),day:dayKey(now),dir:dir,currency:st.cur,amount:v,why:st.why,note:st.note.trim()};
       if(out&&st.exp&&(st.why==="Pay someone"||st.why==="Other")){m.expId="x"+uid();
-        saveExpense({id:m.expId,vendor:st.why==="Pay someone"?m.note:"",date:m.day,cat:st.exp,currency:st.cur,amountOrig:v,amount:st.cur==="USD"?Math.round(v*S.settings.rate):Math.round(v),note:(m.note?m.note+" · ":"")+"cash from drawer",repeat:false,createdAt:m.ts})}
+        saveExpense({id:m.expId,vendor:st.why==="Pay someone"?m.note:"",date:m.day,cat:st.exp,currency:st.cur,amountOrig:v,amount:st.cur==="USD"?Math.round(v*fxFor(m.day)):Math.round(v),fx:st.cur==="USD"?fxFor(m.day):undefined,note:(m.note?m.note+" · ":"")+"cash from drawer",repeat:false,createdAt:m.ts})}
       saveCash(m);closeModal();toast((st.cur==="USD"?usd(v):crc(v))+(out?" taken out":" put in"));
     };
   }
@@ -2276,9 +2314,10 @@ function renderBuys(){
 function renderProfit(){
   var orders=ordersInMonth(costMonth),exps=expensesInMonth(costMonth);
   var sales=0,service=0,disc=0,cogs=0,coveredSales=0;
-  orders.forEach(function(o){sales+=o.subtotal;service+=o.service;disc+=o.discount||0;
-    o.lines.forEach(function(l){var it=itemById(l.itemId),c=it?itemCost(it):null;var lt=lineTotal(l);if(c&&c.complete){cogs+=c.cost*l.qty;coveredSales+=lt}})});
-  var income=sales-disc+service,spent=exps.reduce(function(a,e){return a+e.amount},0),profit=income-spent;
+  var mi=moneyIn(orders);
+  orders.forEach(function(o){service+=o.service;disc+=o.discount||0;
+    o.lines.forEach(function(l){if(!isArtLine(l))sales+=lineTotal(l);var it=itemById(l.itemId),c=it?itemCost(it):null;var lt=lineTotal(l);if(c&&c.complete){cogs+=c.cost*l.qty;coveredSales+=lt}})});
+  var income=mi.total,spent=exps.reduce(function(a,e){return a+e.amount},0),profit=income-spent;
   var days={};orders.forEach(function(o){days[o.day]=1});var nd=Object.keys(days).length;
   var byCat={};exps.forEach(function(e){byCat[e.cat]=(byCat[e.cat]||0)+e.amount});
   // day pay and service shares recorded at each closing count as staff costs too
@@ -2286,7 +2325,7 @@ function renderProfit(){
   var staffExp=byCat.staff||0;if(pay){byCat.staff=staffExp+pay;spent+=pay;profit=income-spent}
   var cats=Object.keys(byCat).map(function(k){return [k,byCat[k]]}).sort(function(a,b){return b[1]-a[1]});var cmax=cats.length?cats[0][1]:1;
   var ingSpent=byCat.ingredients||0;
-  var h='<div class="kpis">'+kpi("Money in",crc(income),"sales "+crc(sales-disc)+" + service "+crc(service))+kpi("Money out",crc(spent),exps.length+" expenses"+(pay?" + staff pay "+crc(pay):""))+
+  var h='<div class="kpis">'+kpi("Money in",crc(income),"café "+crc(mi.cafe)+(mi.art?" + your art share "+crc(mi.art):"")+(mi.fx?" + dollar difference "+crc(mi.fx):""))+kpi("Money out",crc(spent),exps.length+" expenses"+(pay?" + staff pay "+crc(pay):""))+
     '<div class="kpi" style="background:'+(profit>=0?"rgba(63,90,42,.14)":"rgba(142,43,27,.12)")+'"><div class="l">'+(profit>=0?"Profit":"Loss")+'</div><div class="v" style="color:'+(profit>=0?"#3f5a2a":"#8e2b1b")+'">'+crc(profit)+'</div><div class="s">'+(income&&profit>=0?Math.round(profit/income*100)+"% of money in":(profit<0?"spent more than came in":"&nbsp;"))+'</div></div>'+
     kpi("Break-even",nd?crc(spent/nd):"–",nd?"needed per open day ("+nd+(nd===1?" day)":" days)"):"no sales yet")+'</div>';
   h+='<div class="cols"><div class="card"><h3>Where the money went</h3><p class="hint">Expenses this month by type. Monthly ones like rent are counted automatically.</p>'+(cats.length?cats.map(function(c){return hbar(expCatName(c[0]),c[1]/cmax,crc(c[1]),expCatName(c[0])+": "+crc(c[1])+" · "+Math.round(c[1]/spent*100)+"%")}).join(""):'<div class="empty" style="padding:16px">No expenses yet for '+monthName(costMonth)+'. Add them in the Expenses tab.</div>')+'</div>';
@@ -2335,7 +2374,7 @@ function renderExpenses(){
     var cur=$("xcur").value,v=parseAmount($("xa").value,cur==="USD");
     if(!(v>0)){toast("Enter an amount");return}
     var d=$("xd").value||def;
-    var e={id:"x"+uid(),date:d,cat:$("xc").value,currency:cur,amountOrig:v,amount:cur==="USD"?Math.round(v*S.settings.rate):Math.round(v),note:$("xn").value.trim(),vendor:$("xv").value.trim(),repeat:$("xr").checked,fromDrawer:$("xdr").checked,createdAt:Date.now()};
+    var e={id:"x"+uid(),date:d,cat:$("xc").value,currency:cur,amountOrig:v,amount:cur==="USD"?Math.round(v*fxFor(d)):Math.round(v),fx:cur==="USD"?fxFor(d):undefined,note:$("xn").value.trim(),vendor:$("xv").value.trim(),repeat:$("xr").checked,fromDrawer:$("xdr").checked,createdAt:Date.now()};
     saveExpense(e);toast("Expense added");if(d.slice(0,7)!==costMonth)costMonth=d.slice(0,7);renderCosts();
   };
   Array.prototype.forEach.call(document.querySelectorAll("#cbody tr.click"),function(r){r.onclick=function(){openExpense(r.dataset.e)}});
@@ -2353,7 +2392,7 @@ function openExpense(id,after){
     (e.repeat?'<label class="check"><input type="checkbox" id="estop"> Stop repeating after '+monthName(costMonth)+'</label>':'')+
     '<div class="mrow"><button class="btn danger" id="edel">Delete</button><button class="btn ghost" data-close>Cancel</button><button class="btn pri" id="eok">Save</button></div>');
   $("eok").onclick=function(){var v=parseAmount($("ea").value,e.currency==="USD");if(!(v>0)){toast("Enter an amount");return}
-    e.date=$("ed").value||e.date;e.cat=$("ec").value;e.amountOrig=v;e.amount=e.currency==="USD"?Math.round(v*S.settings.rate):Math.round(v);e.vendor=$("ev").value.trim();e.note=$("en").value.trim();e.fromDrawer=$("edr").checked;
+    e.date=$("ed").value||e.date;e.cat=$("ec").value;e.amountOrig=v;e.fx=e.currency==="USD"?fxFor(e.date):undefined;e.amount=e.currency==="USD"?Math.round(v*e.fx):Math.round(v);e.vendor=$("ev").value.trim();e.note=$("en").value.trim();e.fromDrawer=$("edr").checked;
     if($("estop")&&$("estop").checked)e.endMonth=costMonth;
     saveExpense(e);closeModal();done();toast("Saved")};
   $("edel").onclick=function(){confirmBox("Delete this expense?",e.repeat?"It will disappear from every month, past ones included. To keep past months, use “Stop repeating” instead.":"This can’t be undone.","Delete",function(){e.deleted=true;saveExpense(e);done()})};
@@ -2376,7 +2415,7 @@ function renderIngredients(){
 function fmtCPU(v){return v>=100?Math.round(v).toLocaleString("en-US"):v>=10?v.toFixed(1):v.toFixed(2)}
 function openIngredient(id,after){
   var i=id?JSON.parse(JSON.stringify(S.ingredients.items[id])):{id:"i"+uid(),name:"",unit:"g",packSize:1000,packPrice:0};
-  function preview(){var sz=parseAmount($("ip").value,true),pr=parseAmount($("ipr").value,$("icur").value==="USD");if($("icur").value==="USD")pr=pr*S.settings.rate;$("icpu").textContent=(sz>0&&pr>0)?"= ₡"+fmtCPU(pr/sz)+" per "+UNITS[$("iu").value]:""}
+  function preview(){var sz=parseAmount($("ip").value,true),pr=parseAmount($("ipr").value,$("icur").value==="USD");if($("icur").value==="USD")pr=pr*fxFor(dayKey(new Date()));$("icpu").textContent=(sz>0&&pr>0)?"= ₡"+fmtCPU(pr/sz)+" per "+UNITS[$("iu").value]:""}
   modal('<h2>'+(id?"Edit ingredient":"New ingredient")+'</h2><div class="sub">Use the size and price of what you normally buy.</div>'+
     '<div class="field"><label>Name</label><input id="in" value="'+esc(i.name)+'" placeholder="e.g. Coffee beans"></div>'+
     '<div style="display:flex;gap:8px"><div class="field" style="flex:2"><label>Package size</label><input id="ip" type="text" inputmode="decimal" value="'+i.packSize+'"></div><div class="field" style="flex:1"><label>Unit</label><select id="iu">'+Object.keys(UNITS).map(function(u){return '<option value="'+u+'"'+(u===i.unit?" selected":"")+'>'+(u==="unit"?"units":u)+'</option>'}).join("")+'</select></div></div>'+
@@ -2388,7 +2427,7 @@ function openIngredient(id,after){
   $("iok").onclick=function(){
     var nm=$("in").value.trim(),sz=parseAmount($("ip").value,true),pr=parseAmount($("ipr").value,$("icur").value==="USD");
     if(!nm){toast("Add a name");return}if(!(sz>0)){toast("Add the package size");return}
-    if($("icur").value==="USD"&&pr>0)pr=pr*S.settings.rate;
+    if($("icur").value==="USD"&&pr>0)pr=pr*fxFor(dayKey(new Date()));
     i.name=nm;i.packSize=sz;i.unit=$("iu").value;i.packPrice=pr>0?Math.round(pr):0;
     S.ingredients.items[i.id]=i;saveIngredients();closeModal();toast("Saved");if(after)after(i);else renderCosts();
   };
@@ -2466,7 +2505,7 @@ function openQuickExpense(){
     '<div class="field"><label>Note</label><input id="qn" placeholder="What was it?"></div>'+
     '<div class="mrow"><button class="btn ghost" data-close>Cancel</button><button class="btn pri" id="qok">Save expense</button></div>');
   $("qok").onclick=function(){var cur=$("qcur").value,v=parseAmount($("qa").value,cur==="USD");if(!(v>0)){toast("Enter an amount");return}
-    saveExpense({id:"x"+uid(),date:$("qd").value||today,cat:$("qc").value,currency:cur,amountOrig:v,amount:cur==="USD"?Math.round(v*S.settings.rate):Math.round(v),note:$("qn").value.trim(),repeat:false,createdAt:Date.now()});
+    saveExpense({id:"x"+uid(),date:$("qd").value||today,cat:$("qc").value,currency:cur,amountOrig:v,amount:cur==="USD"?Math.round(v*fxFor($("qd").value||today)):Math.round(v),fx:cur==="USD"?fxFor($("qd").value||today):undefined,note:$("qn").value.trim(),repeat:false,createdAt:Date.now()});
     closeModal();toast("Expense saved");if(VIEW==="costs")renderCosts()};
 }
 var scanCtl=null;
@@ -2543,14 +2582,14 @@ function reviewReceipt(r,imgUrl){
     $("rsave").onclick=function(){grab();saveScanned()};
   }
   function saveScanned(){
-    var rate=S.settings.rate,conv=function(v){return cur==="USD"?v*rate:v};
+    var rate=fxFor(head.date||dayKey(new Date())),conv=function(v){return cur==="USD"?v*rate:v};
     var itemsSum=sum(),total=parseAmount(head.total,cur==="USD")||itemsSum,scale=itemsSum>0?total/itemsSum:1;
     var byCat={};rows.forEach(function(x){(byCat[x.cat]=byCat[x.cat]||[]).push(x)});
     var date=head.date||dayKey(new Date()),receiptId=uid();
     Object.keys(byCat).forEach(function(cat){
       var list=byCat[cat],amtOrig=list.reduce(function(a,x){return a+(+x.total||0)*scale},0);
       saveExpense({id:"x"+uid(),date:date,cat:cat,currency:cur,amountOrig:Math.round(amtOrig*100)/100,amount:Math.round(conv(amtOrig)),
-        note:(head.store?head.store+": ":"")+list.map(function(x){return (x.qty>1?x.qty+"× ":"")+x.name}).join(", "),repeat:false,receipt:receiptId,createdAt:Date.now()});
+        note:(head.store?head.store+": ":"")+list.map(function(x){return (x.qty>1?x.qty+"× ":"")+x.name}).join(", "),fx:cur==="USD"?rate:undefined,repeat:false,receipt:receiptId,createdAt:Date.now()});
     });
     var updated=0,created=0;
     rows.forEach(function(x){
@@ -2581,7 +2620,7 @@ function renderInsights(){
     '<div class="bar"><div class="seg" id="rng">'+[["1","Today"],["7","7 days"],["30","30 days"],["90","90 days"],["all","All time"]].map(function(r){return '<button data-r="'+r[0]+'" class="'+(range===r[0]?"on":"")+'">'+r[1]+'</button>'}).join("")+'</div>'+
     '<button class="btn ghost" id="exp">Export CSV</button></div>';
   if(!list.length){$("insightspage").innerHTML=h+'<div class="card"><div class="empty">No sales in this period yet. Once you ring up orders, your busiest hours and best sellers show up here.</div></div>';bindInsights();return}
-  h+='<div class="kpis">'+kpi("Collected",crc(s.total),usd(s.total/S.settings.rate))+kpi("Orders",s.orders,nDays+" open days")+kpi("Average ticket",crc(s.total/s.orders),"incl. service")+kpi("Per open day",crc(s.total/nDays),(s.orders/nDays).toFixed(1)+" orders a day")+'</div>';
+  h+='<div class="kpis">'+kpi("Collected",crc(s.total),usd(s.total/S.settings.rate)+" as charged")+kpi("Orders",s.orders,nDays+" open days")+kpi("Average ticket",crc(s.total/s.orders),"incl. service")+kpi("Per open day",crc(s.total/nDays),(s.orders/nDays).toFixed(1)+" orders a day")+'</div>';
 
   // heatmap: average orders per weekday-hour (per open day of that weekday)
   var minH=11,maxH=17;list.forEach(function(o){minH=Math.min(minH,o.hour);maxH=Math.max(maxH,o.hour)});
@@ -2725,7 +2764,7 @@ function renderMenuEditor(){
 function renderSettings(){
   var st=S.settings;var n=0;Object.keys(S.days).forEach(function(k){n+=Object.keys(S.days[k]).length});
   $("settingspage").innerHTML='<h1>Settings</h1><p class="lede">Rates used for new orders. Past orders keep the rate they were rung up with.</p>'+
-    '<div class="card" style="max-width:520px"><div class="field"><label>Dollar exchange rate (₡ per $1)</label><input id="srate" type="number" value="'+st.rate+'"></div>'+
+    '<div class="card" style="max-width:520px"><div class="field"><label>What you charge per dollar (₡)</label><input id="srate" type="number" value="'+st.rate+'"><p class="hint" style="margin:6px 0 0;font-size:13px;color:var(--muted)">Customers pay at this rate. Costs, profit and your art share use the real rate, updated daily: <b>₡'+fxFor(dayKey(new Date()))+'</b>.</p></div>'+
     '<div class="field"><label>Service charge %</label><input id="ssvc" type="number" value="'+st.servicePct+'"></div>'+
     '<div class="field"><label>PayPal surcharge %</label><input id="spp" type="number" value="'+st.paypalPct+'"></div>'+
     '<div class="field"><label>Your share of art sales % (the artist gets the rest)</label><input id="sart" type="number" value="'+artPct()+'"></div>'+
@@ -2957,7 +2996,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="47";
+var APP_VERSION="48";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
