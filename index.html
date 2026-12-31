@@ -366,7 +366,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">📷 <span>Expense</span></button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 <span>Lock</span></button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v45</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v46</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -1614,7 +1614,7 @@ function artBalances(){
     if(o.voided)return;var A=artSummary([o]);if(!A.n)return;
     var parts=o.method==="split"&&o.parts?o.parts:[{method:o.method,crc:o.total}],toArtist=parts.some(function(p){return p.method==="artist"});
     if(!toArtist&&parts.some(function(p){return p.method==="later"}))return; // nobody has the money yet
-    var got=0;if(toArtist)got=o.method==="artist"?A.usd:parts.reduce(function(a,p){return a+(p.method==="artist"?p.crc:0)},0)/(o.rate||S.settings.rate);
+    var got=0;if(toArtist)got=o.method==="artist"?A.usd:parts.reduce(function(a,p){return a+(p.method==="artist"||(p.method==="later"&&artistDebt(o))?p.crc:0)},0)/(o.rate||S.settings.rate);
     Object.keys(A.artists).forEach(function(k){
       if(o.artSettled&&o.artSettled[k])return;
       var x=A.artists[k],amt=r2(got*(A.usd?x.usd/A.usd:0)-x.owed);if(!amt)return;
@@ -1652,7 +1652,7 @@ function openSettle(b){
   function draw(){$("stsum").textContent=balText(b.artist,net());$("stok2").disabled=!picked().length}
   Array.prototype.forEach.call(document.querySelectorAll("[data-st]"),function(c){c.onchange=draw});draw();
   $("stok2").onclick=function(){var L=picked(),t=balText(b.artist,net());confirmBox("Mark as settled?",t+". Only do this once you’ve squared it up. These sales leave the balance.","Yes, settled",function(){
-    var now=Date.now();L.forEach(function(x){x.o.artSettled=x.o.artSettled||{};x.o.artSettled[b.artist]=now;saveOrderEdit(x.o)});renderArt();toast("Settled with "+b.artist)})};
+    var now=Date.now();L.forEach(function(x){x.o.artSettled=x.o.artSettled||{};x.o.artSettled[b.artist]=now;if(artistDebt(x.o)){x.o.parts.forEach(function(p){if(p.method==="later")p.method="artist"});x.o.owed.paid=true;x.o.owed.paidAt=now}saveOrderEdit(x.o)});renderArt();toast("Settled with "+b.artist)})};
 }
 function summarize(list){
   var s={orders:0,subtotal:0,discount:0,service:0,fee:0,total:0,by:{},cashCrcIn:0,usdIn:0,crcChangeOut:0,cafe:0,cafeOrders:0,artCrc:0};
@@ -1736,7 +1736,9 @@ function renderSalesMonth(seg){
 // ---------- Pay later: customers who owe ----------
 function phoneDigits(p){return String(p||"").replace(/[^0-9]/g,"")}
 function waNumber(p){var d=phoneDigits(p);if(d.length===8)d="506"+d;return d}
-function allOwed(){var L=[];Object.keys(S.days).forEach(function(d){Object.keys(S.days[d]).forEach(function(k){var o=S.days[d][k];if(o.owed&&!o.owed.paid&&!o.voided)L.push(o)})});return L.sort(function(a,b){return a.ts-b.ts})}
+function artistDebt(o){if(o.method!=="split"||!o.parts||!o.owed||o.owed.paid)return false;var has=function(m){return o.parts.some(function(p){return p.method===m})};
+  if(!has("artist")||!has("later"))return false;var w=String(o.owed.name||"").trim().toLowerCase().split(/\s+/)[0];return !!w&&(o.lines||[]).some(function(l){return isArtLine(l)&&itemArtist(l).toLowerCase().split(/\s+/)[0]===w})}
+function allOwed(){var L=[];Object.keys(S.days).forEach(function(d){Object.keys(S.days[d]).forEach(function(k){var o=S.days[d][k];if(o.owed&&!o.owed.paid&&!o.voided&&!artistDebt(o))L.push(o)})});return L.sort(function(a,b){return a.ts-b.ts})}
 function owedDue(o){return Date.now()-(o.owed.reminded||o.owed.since||o.ts)>=3*864e5}
 function owedAmt(o){return o.owed&&o.owed.amount!=null?o.owed.amount:o.total}
 function owedText(o){if(o.owed&&o.owed.amount!=null)return o.currency==="USD"?usd(o.owed.amount/(o.rate||S.settings.rate)):crc(o.owed.amount);return totalText(o.lines,o.total,"later",o.currency,o.rate)}
@@ -2819,6 +2821,15 @@ function addDec30(){
   E[id]={id:id,date:"2026-12-30",cat:"ingredients",currency:"CRC",amountOrig:24000,amount:24000,note:"Vegan Snickers (₡4,000 of it from the cash drawer)",repeat:false,createdAt:at,updatedAt:at};S.expPending[id]=true;
   S.cash.mdec30snickers={id:"mdec30snickers",ts:new Date(2026,11,30,12).getTime(),day:"2026-12-30",dir:"out",currency:"CRC",amount:4000,why:"Pay someone",note:"Vegan Snickers",updatedAt:at};S.cashPending.mdec30snickers=true;
 }
+// One-time entry: an original painting sold Sat Dec 19 through the artist's Venmo, never rung up. Skipped if that sale is already there.
+function addDec19(){
+  var d="2026-12-19",id="mxdec19jaguar",D=S.days[d];if(!D||!Object.keys(D).length||D[id])return;
+  if(Object.keys(S.days).some(function(k){return k.slice(0,7)==="2026-12"&&dayOrders(k).some(function(o){return !o.voided&&(o.lines||[]).some(function(l){return l.usd===1600})})}))return;
+  var t=new Date(2026,11,19,12).getTime();
+  D[id]={id:id,ts:t,day:d,hour:12,dow:6,label:"",source:null,method:"artist",currency:"USD",rate:400,servicePct:10,lines:[{itemId:"custom",name:"Jaguar painting (original)",cat:"art",price:640000,usd:1600,qty:1,mods:[],note:"",noService:true,artist:DEFAULT_ARTIST,artPct:25}],
+    subtotal:640000,discount:0,service:0,fee:0,total:640000,received:null,change:null,voided:false,updatedAt:1798683600000};
+  (S.pending[d]=S.pending[d]||{})[id]=true;
+}
 async function pullAll(){
   if(!DB)return;
   setTimeout(fixDec27,4000);
@@ -2854,7 +2865,7 @@ async function pullAll(){
     ms.docs.forEach(function(doc){var r=doc.data()||{};seenM[doc.id]=1;var l=S.cash[doc.id];
       if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.cash[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.cashPending[doc.id]=true});
     Object.keys(S.cash).forEach(function(id){if(!seenM[id])S.cashPending[id]=true});
-    addDec30();
+    addDec30();addDec19();
     var sw=await DB.collection("shifts").get();var seenS={};
     sw.docs.forEach(function(doc){var r=doc.data()||{};seenS[doc.id]=1;var l=S.shifts[doc.id];
       if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.shifts[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.shiftPending[doc.id]=true});
@@ -2919,7 +2930,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="45";
+var APP_VERSION="46";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
