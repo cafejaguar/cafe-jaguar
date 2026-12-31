@@ -140,8 +140,8 @@ function writeDoc_(path, data, merge) {
 
 // ---------- human-readable Sales tab ----------
 function payParts_(o) { if (o.method === 'split' && o.parts) return o.parts.map(function (p) { return { method: p.method, amt: p.crc + (p.fee || 0) }; }); return [{ method: o.method, amt: o.total }]; }
-function payName_(o) { if (o.method === 'split' && o.parts) return 'Split: ' + payParts_(o).map(function (p) { return String(METHOD_NAMES[p.method] || p.method).replace(/ [₡$]$/, '') + ' ' + (p.method === 'cash_usd' || p.method === 'paypal' ? usd_(p.amt / (o.rate || 1)) : crc_(p.amt)); }).join(' + '); return METHOD_NAMES[o.method] || o.method || ''; }
-var METHOD_NAMES = { cash_crc: 'Cash ₡', cash_usd: 'Cash $', sinpe: 'SINPE', paypal: 'PayPal', card: 'Card', later: 'Pay later' };
+function payName_(o) { if (o.method === 'split' && o.parts) return 'Split: ' + payParts_(o).map(function (p) { return String(METHOD_NAMES[p.method] || p.method).replace(/ [₡$]$/, '') + ' ' + (/cash_usd|paypal|artist|later/.test(p.method) ? usd_(p.amt / (o.rate || 1)) : crc_(p.amt)); }).join(' + '); return METHOD_NAMES[o.method] || o.method || ''; }
+var METHOD_NAMES = { cash_crc: 'Cash ₡', cash_usd: 'Cash $', sinpe: 'SINPE', paypal: 'PayPal', card: 'Card', later: 'Pay later', artist: 'Paid to artist' };
 
 function upsertSales_(orders) {
   var sh = ss_().getSheetByName(SHEET_NAME_SALES);
@@ -383,7 +383,7 @@ function owedHtml_(L, row) {
   return cardHtml_('Pay later · ' + L.length + ' owe', L.map(function (o) {
     var due = now - (o.owed.reminded || o.owed.since || o.ts) >= 3 * 864e5, d = String(o.owed.phone || '').replace(/[^0-9]/g, '');
     if (d.length === 8) d = '506' + d;
-    var amt = o.currency === 'USD' ? usd_(o.total / (o.rate || 400)) : crc_(o.total);
+    var ow = o.owed.amount != null ? o.owed.amount : o.total, amt = o.currency === 'USD' ? usd_(ow / (o.rate || 400)) : crc_(ow);
     var msg = '¡Hola ' + o.owed.name + '! Te saluda Café Jaguar ☕ Te recordamos que quedó pendiente ' + amt + ' de tu visita del ' + Utilities.formatDate(new Date(o.ts), TZ, 'd/M') + '. Podés pasar cuando gustés o pagar por SINPE. ¡Pura vida!';
     var link = '<a href="https://wa.me/' + d + '?text=' + encodeURIComponent(msg) + '" style="color:#39220a;font-weight:bold">' + (due ? 'Send reminder' : 'WhatsApp') + '</a>';
     return row(esc_(o.owed.name) + ' · ' + Math.floor((now - o.ts) / 864e5) + 'd · ' + link + (due ? ' <span style="color:#a33">(due)</span>' : ''), amt);
