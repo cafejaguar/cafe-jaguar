@@ -367,7 +367,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">📷 <span>Expense</span></button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 <span>Lock</span></button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v53</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v54</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -2147,17 +2147,20 @@ function recount(day){ // work out a saved count again: what should have been th
 }
 // One-time entry (Dec 30): ₡2,000 taken out before the drawer was counted.
 function addDec30Out(){
-  var d="2026-12-30",id="mdec30out2000",at=1798692300000;if(S.cash[id]||!S.drawer["2026-12-28"])return;
+  var d="2026-12-30",id="mdec30out2000",at=1798692300000;if(S.cash[id]||!S.drawer[d])return;
   var x=S.drawer[d],own=cashMoves(d).find(function(m){return m.dir==="out"&&m.currency==="CRC"&&m.amount===2000}),t=x&&x.at?x.at-60000:new Date(2026,11,30,17).getTime();
   if(own){if(!x||own.ts<=x.at)return;own.ts=t;saveCash(own)} // already written down, but after the count
   else{S.cash[id]={id:id,ts:t,day:d,dir:"out",currency:"CRC",amount:2000,why:"Other",note:"Taken out before counting",updatedAt:at};S.cashPending[id]=true}
-  if(x&&!x.deleted){var op=drawerOpening(d);if(Math.abs((x.openCrc||0)-100000)<=100&&op.from==="2026-12-28"&&x.openCrc-op.crc>30000){x.openCrc=op.crc;x.openUsd=op.usd} // the start still had Monday's 40,000
+  if(x&&!x.deleted){
     if(x.takenCrc===2000&&Math.abs((x.diffCrc||0)+2000)<=100){x.takenCrc=0;x.leftCrc=x.countedCrc}recount(d)}
 }
 // One-time fix: on Mon Dec 28 ₡40 was typed as taken out instead of ₡40,000.
 function fixDec28(){
-  var x=S.drawer["2026-12-28"];if(!x||x.deleted||!(x.takenCrc===40||(!x.takenCrc&&x.takenUsd===40)))return; // typed in either box
-  changeCount("2026-12-28",function(){if(x.takenUsd===40){x.takenUsd=0;x.leftUsd=x.countedUsd||0}x.takenCrc=40000;x.leftCrc=Math.max(0,(x.countedCrc||0)-40000);x.updatedAt=Date.now();S.drawerPending["2026-12-28"]=true});
+  ["2026-12-28","2026-12-29","2026-12-27"].some(function(day){
+    var x=S.drawer[day];if(!x||x.deleted||!(x.takenCrc===40||(!x.takenCrc&&x.takenUsd===40)))return false; // typed in either box
+    changeCount(day,function(){if(x.takenUsd===40){x.takenUsd=0;x.leftUsd=x.countedUsd||0}x.takenCrc=40000;x.leftCrc=Math.max(0,(x.countedCrc||0)-40000);x.updatedAt=Date.now();S.drawerPending[day]=true});return true});
+  var t=S.drawer["2026-12-30"]; // today's saved count began with ₡100,230: Monday's money with only ₡40 taken off
+  if(t&&!t.deleted&&t.openCrc===100230){var op=drawerOpening("2026-12-30");t.openCrc=op.crc>60000&&op.crc<61000?op.crc:60270;recount("2026-12-30")}
 }
 var smallOk=null; // colones under 500 are nearly always missing three zeros: ask once
 function tooSmall(vals){var v=vals.find(function(n){return n>0&&n<500});if(!v||smallOk===v)return false;smallOk=v;toast("That’s only "+crc(v)+". Did you mean "+crc(v*1000)+"? If "+crc(v)+" is right, tap again.");return true}
@@ -2994,7 +2997,7 @@ async function pullAll(){
     ms.docs.forEach(function(doc){var r=doc.data()||{};seenM[doc.id]=1;var l=S.cash[doc.id];
       if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.cash[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.cashPending[doc.id]=true});
     Object.keys(S.cash).forEach(function(id){if(!seenM[id])S.cashPending[id]=true});
-    addDec30();addDec19();addDec12();
+    [addDec30,addDec19,addDec12].forEach(function(f){try{f()}catch(e){}});
     var sw=await DB.collection("shifts").get();var seenS={};
     sw.docs.forEach(function(doc){var r=doc.data()||{};seenS[doc.id]=1;var l=S.shifts[doc.id];
       if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.shifts[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.shiftPending[doc.id]=true});
@@ -3003,7 +3006,7 @@ async function pullAll(){
     dw.docs.forEach(function(doc){var r=doc.data()||{};seenD[doc.id]=1;var l=S.drawer[doc.id];
       if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.drawer[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.drawerPending[doc.id]=true});
     Object.keys(S.drawer).forEach(function(id){if(!seenD[id])S.drawerPending[id]=true});
-    fixDec28();addDec30Out();
+    [fixDec28,addDec30Out].forEach(function(f){try{f()}catch(e){}});
     var ig=await DB.doc("config/ingredients").get();
     if(ig.exists){var igd=ig.data();if((igd.updatedAt||0)>(S.ingredients.updatedAt||0))S.ingredients=JSON.parse(JSON.stringify(igd));else if((S.ingredients.updatedAt||0)>(igd.updatedAt||0))S.cfgPending.ingredients=true}
     else if(S.ingredients.updatedAt)S.cfgPending.ingredients=true;
@@ -3060,7 +3063,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="53";
+var APP_VERSION="54";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
