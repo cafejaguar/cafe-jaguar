@@ -352,7 +352,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">+ Expense</button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 Lock</button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v43</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v44</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -837,7 +837,7 @@ function addLine(it){
   var c=catById(it.cat);
   var same=S.cart.lines.find(function(l){return l.itemId===it.id&&!l.mods.length&&!l.note});
   if(same){same.qty++;S.xKey=same.key}
-  else{var nl={key:uid(),itemId:it.id,name:it.name,cat:it.cat,price:itemPriceCRC(it),qty:1,mods:[],note:"",noService:!!(c&&c.noService)};if(it.usd!=null){nl.usd=it.usd;nl.noService=true}if(isArtCat(it.cat)){nl.artist=it.artist||"";nl.artPct=artPct();if(it.artistUsd!=null&&it.artistUsd!=="")nl.artistUsd=+it.artistUsd}S.cart.lines.push(nl);S.xKey=nl.key}
+  else{var nl={key:uid(),itemId:it.id,name:it.name,cat:it.cat,price:itemPriceCRC(it),qty:1,mods:[],note:"",noService:!!(c&&c.noService)||!!it.noService};if(it.usd!=null){nl.usd=it.usd;nl.noService=true}if(isArtCat(it.cat)){nl.artist=it.artist||"";nl.artPct=artPct();if(it.artistUsd!=null&&it.artistUsd!=="")nl.artistUsd=+it.artistUsd}S.cart.lines.push(nl);S.xKey=nl.key}
   renderCart();
 }
 // Extras bar: quick buttons for the drink or dish just added
@@ -2789,7 +2789,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="43";
+var APP_VERSION="44";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
