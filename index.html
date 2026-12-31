@@ -367,7 +367,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">📷 <span>Expense</span></button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 <span>Lock</span></button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v55</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v56</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -589,6 +589,13 @@ function applyShare(e,kind){ // e holds the full bill
   e.split={full:e.amountOrig,fullCrc:e.amount,kind:kind,who:DEFAULT_ARTIST};
   e.amountOrig=e.currency==="USD"?Math.round(e.amountOrig*50)/100:Math.round(e.amountOrig/2);e.amount=Math.round(e.amount/2);return e;
 }
+// Hardware store bills (Ferricocles) are always shared half and half. Done once per bill, so changing it by hand afterwards sticks.
+var SHARED_STORE=/\bferr[ei]\s*-?\s*cocles|\bferreter[ií]a|\bhardware\b/i;
+function autoShare(e){
+  if(e.autoShared||e.deleted||e.repeat||!SHARED_STORE.test((e.vendor||"")+" "+(e.note||"")))return false;
+  e.autoShared=true;if(!e.split)applyShare(e,e.fromDrawer||/cash from drawer/.test(e.note||"")?"me":"each");return true;
+}
+function shareOldBills(){Object.keys(S.expenses).forEach(function(k){var e=S.expenses[k];if(autoShare(e))saveExpense(e)})}
 function shareTag(e){if(!e.split)return "";var f=e.currency==="USD"?usd(e.split.full):crc(e.split.full);return "half of "+f+", shared with Daniel"+({me:", you paid",him:", he paid"}[e.split.kind]||"")}
 
 // ---------- Dollars: two rates ----------
@@ -2285,7 +2292,7 @@ function expensesInMonth(mk){
   }).sort(function(a,b){return a.date<b.date?1:-1});
 }
 function ordersInMonth(mk){var out=[];Object.keys(S.days).forEach(function(d){if(d.slice(0,7)!==mk)return;Object.keys(S.days[d]).forEach(function(id){var o=S.days[d][id];if(!o.voided)out.push(o)})});return out}
-function saveExpense(e){e.updatedAt=Date.now();S.expenses[e.id]=e;S.expPending[e.id]=true;persist();scheduleSync()}
+function saveExpense(e){autoShare(e);e.updatedAt=Date.now();S.expenses[e.id]=e;S.expPending[e.id]=true;persist();scheduleSync()}
 
 function renderCosts(){
   var h='<h1>Costs</h1><p class="lede">What you spend, what each item costs to make, and what’s left over.</p>'+
@@ -3003,7 +3010,7 @@ async function pullAll(){
     ms.docs.forEach(function(doc){var r=doc.data()||{};seenM[doc.id]=1;var l=S.cash[doc.id];
       if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.cash[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.cashPending[doc.id]=true});
     Object.keys(S.cash).forEach(function(id){if(!seenM[id])S.cashPending[id]=true});
-    [addDec30,addDec19,addDec12,fixDec29].forEach(function(f){try{f()}catch(e){}});
+    [addDec30,addDec19,addDec12,fixDec29,shareOldBills].forEach(function(f){try{f()}catch(e){}});
     var sw=await DB.collection("shifts").get();var seenS={};
     sw.docs.forEach(function(doc){var r=doc.data()||{};seenS[doc.id]=1;var l=S.shifts[doc.id];
       if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.shifts[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.shiftPending[doc.id]=true});
@@ -3069,7 +3076,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="55";
+var APP_VERSION="56";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
