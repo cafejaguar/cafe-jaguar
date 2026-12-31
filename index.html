@@ -367,7 +367,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">📷 <span>Expense</span></button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 <span>Lock</span></button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v48</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v49</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -1931,7 +1931,11 @@ function profitBuckets(range){
     var cur=today.slice(0,7);
     for(var m=5;m>=0;m--){var mk=shiftMonth(cur,-m);if(mk<start.slice(0,7))continue;var L2=[];
       for(var d3=mk+"-01";d3.slice(0,7)===mk&&d3<=today;d3=shiftDay(d3,1)){if(d3>=start)L2.push(profitDay(d3))}
-      var r2=sumP(L2);r2.label=monthName(mk).slice(0,3);r2.title=monthName(mk)+(mk===cur?" (so far)":"");r2.key=mk;out.push(r2)}
+      var r2=sumP(L2);
+      // a month carries all its costs (bought before opening too, and full rent), so it matches Sales > Month
+      r2.oneoff=r2.fixed=r2.staff=0;expensesInMonth(mk).forEach(function(e){if(e.repeat)r2.fixed+=e.amount;else r2.oneoff+=e.amount});
+      Object.keys(S.shifts).forEach(function(d){if(d.slice(0,7)===mk)r2.staff+=payroll(d).total});r2.cost=r2.oneoff+r2.fixed+r2.staff;r2.result=r2.income-r2.cost;
+      r2.label=monthName(mk).slice(0,3);r2.title=monthName(mk)+(mk===cur?" (so far)":"");r2.key=mk;out.push(r2)}
   }
   return out;
 }
@@ -2001,10 +2005,10 @@ function dayProfitCard(day){ // made vs spent, last 14 days, on the main Sales s
 function renderSalesProfit(seg){
   var B=profitBuckets(profitRange),T=sumP(B.map(function(b){var c={};["cafe","art","oneoff","fixed","staff","income","cost","result","orders"].forEach(function(k){c[k]=b[k]});return c}));
   var m=T.income>0?Math.round(T.result/T.income*100):0,word={day:"last "+B.length+" days",week:"last "+B.length+" weeks",month:"last "+B.length+" months"}[profitRange];
-  var h='<h1>Sales</h1><p class="lede">Profit · '+word+'</p>'+
+  var h='<h1>Sales</h1><p class="lede">Profit · '+word+(profitRange==="month"?"":" only")+'</p>'+
     '<div class="bar">'+seg+'<div class="seg" id="prange"><button data-r="day" class="'+(profitRange==="day"?"on":"")+'">Days</button><button data-r="week" class="'+(profitRange==="week"?"on":"")+'">Weeks</button><button data-r="month" class="'+(profitRange==="month"?"on":"")+'">Months</button></div></div>'+
     '<div class="kpis">'+kpi("Income",crc(T.income),"café, your art share, dollars at the real rate")+kpi("Costs",crc(T.cost),"purchases, bills, rent & staff")+
-    kpi("Result",crc(T.result),T.result>=0?"what you kept":"spent more than came in")+kpi("Margin",T.income>0?m+"%":"—","of every ₡100 that came in")+'</div>'+
+    kpi("Result",crc(T.result),(T.result>=0?"what you kept":"spent more than came in")+", "+word)+kpi("Margin",T.income>0?m+"%":"—","of every ₡100 that came in")+'</div>'+
     '<div class="card pv" id="pv"><h3>Income vs costs</h3><p class="hint">'+(profitRange==="day"?"Tap a day to see everything you spent on it.":"Tap a bar to see the breakdown.")+' Rent, internet and water are spread evenly over every day of the month, closed days too, so each day carries its share.</p>'+
     '<div class="lg"><span><i style="background:var(--inc)"></i>Income</span><span><i style="background:var(--cost)"></i>Costs</span><span><i class="ln"></i>Result</span></div>'+
     profitChart(B)+'<div class="ptip" id="ptip"></div></div>'+
@@ -2996,7 +3000,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="48";
+var APP_VERSION="49";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
