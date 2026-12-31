@@ -367,7 +367,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">📷 <span>Expense</span></button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 <span>Lock</span></button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v50</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v51</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -2920,6 +2920,12 @@ function addDec19(){
     subtotal:640000,discount:0,service:0,fee:0,total:640000,received:null,change:null,voided:false,updatedAt:1798683600000};
   (S.pending[d]=S.pending[d]||{})[id]=true;
 }
+// One-time entry (Dec 12): Pequeño Mundo, about ₡50,000 shared half and half, each paid their half. Skipped if that store is already in December.
+function addDec12(){
+  var id="xmdec12pequenomundo",E=S.expenses,at=1798689300000;if(E[id]||!Object.keys(E).length)return;
+  if(Object.keys(E).some(function(k){var e=E[k];return !e.deleted&&String(e.date).slice(0,7)==="2026-12"&&/peque[nñ]o mundo|alpemusa/i.test((e.vendor||"")+" "+(e.note||""))}))return;
+  E[id]=applyShare({id:id,date:"2026-12-12",cat:"equipment",currency:"CRC",amountOrig:50000,amount:50000,vendor:"Pequeño Mundo",note:"Things for the café (about)",repeat:false,createdAt:at,updatedAt:at},"each");S.expPending[id]=true;
+}
 async function pullAll(){
   if(!DB)return;
   setTimeout(fixDec27,4000);
@@ -2955,7 +2961,7 @@ async function pullAll(){
     ms.docs.forEach(function(doc){var r=doc.data()||{};seenM[doc.id]=1;var l=S.cash[doc.id];
       if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.cash[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.cashPending[doc.id]=true});
     Object.keys(S.cash).forEach(function(id){if(!seenM[id])S.cashPending[id]=true});
-    addDec30();addDec19();
+    addDec30();addDec19();addDec12();
     var sw=await DB.collection("shifts").get();var seenS={};
     sw.docs.forEach(function(doc){var r=doc.data()||{};seenS[doc.id]=1;var l=S.shifts[doc.id];
       if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.shifts[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.shiftPending[doc.id]=true});
@@ -3020,7 +3026,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="50";
+var APP_VERSION="51";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
