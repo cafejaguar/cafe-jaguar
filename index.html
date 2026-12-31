@@ -367,7 +367,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">📷 <span>Expense</span></button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 <span>Lock</span></button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v49</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v50</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -580,6 +580,17 @@ migrateMenu();migrateMenu4();migrateMenu5();
 function persist(){lsSet("cash",S.cash);lsSet("cashPending",S.cashPending);lsSet("shifts",S.shifts);lsSet("shiftPending",S.shiftPending);lsSet("drawer",S.drawer);lsSet("drawerPending",S.drawerPending);lsSet("days",S.days);lsSet("pending",S.pending);lsSet("cfgPending",S.cfgPending);lsSet("customers",S.customers);lsSet("custPending",S.custPending);lsSet("expenses",S.expenses);lsSet("expPending",S.expPending);lsSet("ingredients",S.ingredients)}
 if(!S.settings.loyalty)S.settings.loyalty=JSON.parse(JSON.stringify(DEFAULT_SETTINGS.loyalty));
 
+// ---------- Bills shared half and half with Daniel ----------
+// The expense keeps only the café's half, so every total is right; e.split remembers the full bill and who paid it.
+var SHARE_KINDS=[["","No, all mine"],["me","Half and half, I paid it all"],["him","Half and half, he paid it all"],["each","Half and half, we each paid our half"]];
+function shareField(id,kind){return '<div class="field"><label>Shared with Daniel?</label><select id="'+id+'">'+SHARE_KINDS.map(function(k){return '<option value="'+k[0]+'"'+(k[0]===(kind||"")?" selected":"")+'>'+k[1]+'</option>'}).join("")+'</select><p class="hint" style="font-size:12.5px;color:var(--muted);margin:4px 0 0">Type the full bill. Only your half counts as your cost.</p></div>'}
+function applyShare(e,kind){ // e holds the full bill
+  if(!kind){delete e.split;return e}
+  e.split={full:e.amountOrig,fullCrc:e.amount,kind:kind,who:DEFAULT_ARTIST};
+  e.amountOrig=e.currency==="USD"?Math.round(e.amountOrig*50)/100:Math.round(e.amountOrig/2);e.amount=Math.round(e.amount/2);return e;
+}
+function shareTag(e){if(!e.split)return "";var f=e.currency==="USD"?usd(e.split.full):crc(e.split.full);return "half of "+f+", shared with Daniel"+({me:", you paid",him:", he paid"}[e.split.kind]||"")}
+
 // ---------- Dollars: two rates ----------
 // S.settings.rate is what customers are charged. fxFor(day) is what a dollar was really worth that day, used for costs, profit and art share.
 var FX_FALLBACK=445,FX=lsGet("fx",{});
@@ -598,7 +609,7 @@ function moneyIn(list){ // what came in for the café: sales as charged, your ar
 }
 function repriceUsdExpenses(){ // dollar costs saved at the charge rate get the real rate of their day, once
   Object.keys(S.expenses).forEach(function(k){var e=S.expenses[k];if(e.deleted||e.currency!=="USD"||e.fx||!FX[e.date]||!(e.amountOrig>0))return;
-    if(e.amount!==Math.round(e.amountOrig*S.settings.rate))return;e.fx=FX[e.date];e.amount=Math.round(e.amountOrig*e.fx);saveExpense(e)});
+    if(e.amount!==Math.round(e.amountOrig*S.settings.rate))return;e.fx=FX[e.date];e.amount=Math.round(e.amountOrig*e.fx);if(e.split)e.split.fullCrc=Math.round(e.split.full*e.fx);saveExpense(e)});
 }
 async function loadFx(){ // daily market rate, one small file per day, kept on the device
   var today=dayKey(new Date()),want={};want[today]=1;want[shiftDay(today,-1)]=1;
@@ -1625,9 +1636,11 @@ function prettyDay(d){var p=d.split("-");var x=new Date(+p[0],+p[1]-1,+p[2]);ret
 function isArtCat(cat){var c=catById(cat);return cat==="art"||!!(c&&c.usd)}
 function isArtLine(l){return isArtCat(l.cat)||l.usd!=null}
 function artPct(){var v=+S.settings.artPct;return v>=0&&v<=100?v:25}
-function itemArtist(l){if(l.artist)return l.artist;var it=itemById(l.itemId);return it&&it.artist||DEFAULT_ARTIST}
+function normArtist(a){a=String(a||"").trim();return !a||/wesson/i.test(a)||/^daniel$/i.test(a)?DEFAULT_ARTIST:a} // "Wesson", "DanielWesson"… are one person
+function itemArtist(l){if(l.artist)return normArtist(l.artist);var it=itemById(l.itemId);return normArtist(it&&it.artist)}
+function artSettledWith(o,k){return !!o.artSettled&&Object.keys(o.artSettled).some(function(x){return normArtist(x)===k})}
 var DEFAULT_ARTIST="Daniel Wesson";
-function knownArtists(){var a={};S.menu.items.forEach(function(i){if(i.artist)a[i.artist]=1});Object.keys(S.days).forEach(function(d){Object.keys(S.days[d]).forEach(function(k){(S.days[d][k].lines||[]).forEach(function(l){if(l.artist)a[l.artist]=1})})});return Object.keys(a).sort()}
+function knownArtists(){var a={};S.menu.items.forEach(function(i){if(i.artist)a[normArtist(i.artist)]=1});Object.keys(S.days).forEach(function(d){Object.keys(S.days[d]).forEach(function(k){(S.days[d][k].lines||[]).forEach(function(l){if(l.artist)a[normArtist(l.artist)]=1})})});return Object.keys(a).sort()}
 function orderArtCrc(o){ // colones of an order that belong to art (incl. its share of any PayPal fee)
   var pc=0;(o.lines||[]).forEach(function(l){if(isArtLine(l))pc+=lineTotal(l)});
   var f=(o.method==="paypal"||o.method==="split")&&o.fee&&o.total>o.fee?o.total/(o.total-o.fee):1;return Math.round(pc*f);
@@ -1651,12 +1664,16 @@ function artBalances(){
     if(!toArtist&&parts.some(function(p){return p.method==="later"}))return; // nobody has the money yet
     var got=0;if(toArtist)got=o.method==="artist"?A.usd:parts.reduce(function(a,p){return a+(p.method==="artist"||(p.method==="later"&&artistDebt(o))?p.crc:0)},0)/(o.rate||S.settings.rate);
     Object.keys(A.artists).forEach(function(k){
-      if(o.artSettled&&o.artSettled[k])return;
+      if(artSettledWith(o,k))return;
       var x=A.artists[k],amt=r2(got*(A.usd?x.usd/A.usd:0)-x.owed);if(!amt)return;
       var b=m[k]=m[k]||{artist:k,toCafe:0,toArtist:0,rows:[]};if(amt>0)b.toCafe+=amt;else b.toArtist-=amt;
       b.rows.push({o:o,amt:amt,name:A.pieces.filter(function(p){return p.artist===k}).map(function(p){return (p.qty>1?p.qty+"× ":"")+p.name}).join(", "),usd:x.usd});
     });
   })});
+  Object.keys(S.expenses).forEach(function(id){var e=S.expenses[id],s=e.split;if(e.deleted||e.repeat||!s||s.kind==="each"||s.settledAt)return;
+    var half=r2(e.currency==="USD"?e.amountOrig:e.amount/fxFor(e.date)),amt=s.kind==="me"?half:-half;if(!amt)return;
+    var b=m[s.who]=m[s.who]||{artist:s.who,toCafe:0,toArtist:0,rows:[]};if(amt>0)b.toCafe+=amt;else b.toArtist-=amt;
+    b.rows.push({e:e,amt:amt,name:titleCase(expVendor(e))||noteNoVendor(e)||expCatName(e.cat),day:e.date})});
   return Object.keys(m).sort().map(function(k){m[k].net=r2(m[k].toCafe-m[k].toArtist);return m[k]});
 }
 function balText(a,net){return net>0?a+" owes you "+usd(net):net<0?"You owe "+a+" "+usd(-net):"You’re even with "+a}
@@ -1666,12 +1683,12 @@ function renderArt(){
   list.forEach(function(o){artSummary([o]).pieces.forEach(function(p){rows.push({o:o,p:p})})});
   $("artpage").innerHTML='<h1>Art</h1><p class="lede">Art sales, your share, and who owes whom.</p>'+
     '<div class="bar"><button class="btn pri" id="artnew" style="flex:none">+ Sell art</button></div>'+
-    '<div class="card"><h3>Settle up with artists</h3><p class="hint">Venmo goes to the artist, everything else comes to you. This is the difference for every sale you haven’t marked as settled.</p>'+
-    (B.length?B.map(function(b,i){return '<div style="border-top:1px dashed var(--line);padding:10px 0"><div style="font-family:var(--hand);font-size:23px">'+esc(balText(b.artist,b.net))+'</div><table><tr><td>Your share of Venmo sales</td><td class="r">'+usd(b.toCafe)+'</td></tr><tr><td>Artist’s share of other sales</td><td class="r">−'+usd(b.toArtist)+'</td></tr></table><div class="mrow"><button class="btn sec" data-settle="'+i+'">See sales & settle</button></div></div>'}).join(""):'<div class="empty" style="padding:12px">Nothing to settle.</div>')+'</div>'+
+    '<div class="card"><h3>Settle up with artists</h3><p class="hint">Venmo goes to the artist, everything else comes to you. Shared bills count too. This is the difference for everything you haven’t marked as settled.</p>'+
+    (B.length?B.map(function(b,i){return '<div style="border-top:1px dashed var(--line);padding:10px 0"><div style="font-family:var(--hand);font-size:23px">'+esc(balText(b.artist,b.net))+'</div><table><tr><td>What the artist owes you<div style="font-size:12.5px;color:var(--ink2)">your part of Venmo sales, and bills you paid for both</div></td><td class="r">'+usd(b.toCafe)+'</td></tr><tr><td>What you owe the artist<div style="font-size:12.5px;color:var(--ink2)">their part of other sales, and bills they paid for both</div></td><td class="r">−'+usd(b.toArtist)+'</td></tr></table><div class="mrow"><button class="btn sec" data-settle="'+i+'">See the list & settle</button></div></div>'}).join(""):'<div class="empty" style="padding:12px">Nothing to settle.</div>')+'</div>'+
     '<div class="bar"><button class="btn ghost" id="amprev" style="padding:8px 12px">‹</button><span style="font-family:var(--hand);font-size:22px;min-width:150px;text-align:center">'+monthName(artMonth)+'</span><button class="btn ghost" id="amnext" style="padding:8px 12px">›</button></div>'+
     '<div class="kpis">'+kpi("Art sold",usd(a.usd),a.n+" piece"+(a.n===1?"":"s"))+kpi("Your share",usd(a.cafe),"")+kpi("Artists’ share",usd(a.artistsTotal),"")+'</div>'+
     '<div class="card"><h3>Art sales</h3>'+(rows.length?'<table><tr><th>Piece</th><th class="r">Sold for</th><th class="r">Yours</th></tr>'+rows.map(function(x){var p=x.p;
-      return '<tr class="click" data-d="'+x.o.day+'" data-o="'+x.o.id+'"><td>'+(p.qty>1?p.qty+"× ":"")+esc(p.name)+'<div style="font-size:12.5px;color:var(--ink2)">'+esc(x.o.day.slice(5)+" · "+p.artist+" · "+payLabel(x.o))+(x.o.artSettled&&x.o.artSettled[p.artist]?' <span class="tag">settled</span>':'')+'</div></td><td class="r">'+usd(p.usd)+'</td><td class="r">'+usd(p.mine)+'</td></tr>'}).join("")+'</table>':'<div class="empty">No art sold this month yet.</div>')+'</div>';
+      return '<tr class="click" data-d="'+x.o.day+'" data-o="'+x.o.id+'"><td>'+(p.qty>1?p.qty+"× ":"")+esc(p.name)+'<div style="font-size:12.5px;color:var(--ink2)">'+esc(x.o.day.slice(5)+" · "+p.artist+" · "+payLabel(x.o))+(artSettledWith(x.o,p.artist)?' <span class="tag">settled</span>':'')+'</div></td><td class="r">'+usd(p.usd)+'</td><td class="r">'+usd(p.mine)+'</td></tr>'}).join("")+'</table>':'<div class="empty">No art sold this month yet.</div>')+'</div>';
   Array.prototype.forEach.call(document.querySelectorAll("#artpage [data-settle]"),function(b){b.onclick=function(){openSettle(B[+b.dataset.settle])}});
   Array.prototype.forEach.call(document.querySelectorAll("#artpage tr.click"),function(t){t.onclick=function(){openOrder(t.dataset.d,t.dataset.o)}});
   $("artnew").onclick=function(){show("register");S.q="";$("q").value="";if(catById("art"))S.cat="art";renderCats();renderGrid()};
@@ -1680,14 +1697,14 @@ function renderArt(){
 }
 function openSettle(b){
   modal('<h2>'+esc(b.artist)+'</h2><div class="sub">Untick anything you’re not settling now. + the artist owes you, − you owe the artist.</div>'+
-    b.rows.map(function(x,i){return '<label class="check" style="border-bottom:1px dashed var(--line);padding:6px 0;margin:0"><input type="checkbox" data-st="'+i+'" checked><span style="flex:1">'+esc(x.name)+'<br><small style="color:var(--muted)">'+x.o.day.slice(5)+' · '+esc(payLabel(x.o))+' · sold '+usd(x.usd)+'</small></span><b style="font-family:var(--mono)">'+(x.amt<0?"−":"+")+usd(Math.abs(x.amt))+'</b></label>'}).join("")+
+    b.rows.map(function(x,i){return '<label class="check" style="border-bottom:1px dashed var(--line);padding:6px 0;margin:0"><input type="checkbox" data-st="'+i+'" checked><span style="flex:1">'+esc(x.name)+'<br><small style="color:var(--muted)">'+(x.e?x.day.slice(5)+' · '+esc(shareTag(x.e)):x.o.day.slice(5)+' · '+esc(payLabel(x.o))+' · sold '+usd(x.usd))+'</small></span><b style="font-family:var(--mono)">'+(x.amt<0?"−":"+")+usd(Math.abs(x.amt))+'</b></label>'}).join("")+
     '<div class="usdbig"><span id="stsum"></span></div><div class="mrow"><button class="btn ghost" data-close>Back</button><button class="btn pri" id="stok2">We’re settled</button></div>');
   function picked(){return Array.prototype.filter.call(document.querySelectorAll("[data-st]"),function(c){return c.checked}).map(function(c){return b.rows[+c.dataset.st]})}
   function net(){return r2(picked().reduce(function(a,x){return a+x.amt},0))}
   function draw(){$("stsum").textContent=balText(b.artist,net());$("stok2").disabled=!picked().length}
   Array.prototype.forEach.call(document.querySelectorAll("[data-st]"),function(c){c.onchange=draw});draw();
-  $("stok2").onclick=function(){var L=picked(),t=balText(b.artist,net());confirmBox("Mark as settled?",t+". Only do this once you’ve squared it up. These sales leave the balance.","Yes, settled",function(){
-    var now=Date.now();L.forEach(function(x){x.o.artSettled=x.o.artSettled||{};x.o.artSettled[b.artist]=now;if(artistDebt(x.o)){x.o.parts.forEach(function(p){if(p.method==="later")p.method="artist"});x.o.owed.paid=true;x.o.owed.paidAt=now}saveOrderEdit(x.o)});renderArt();toast("Settled with "+b.artist)})};
+  $("stok2").onclick=function(){var L=picked(),t=balText(b.artist,net());confirmBox("Mark as settled?",t+". Only do this once you’ve squared it up. They leave the balance.","Yes, settled",function(){
+    var now=Date.now();L.forEach(function(x){if(x.e){x.e.split.settledAt=now;saveExpense(x.e);return}x.o.artSettled=x.o.artSettled||{};x.o.artSettled[b.artist]=now;if(artistDebt(x.o)){x.o.parts.forEach(function(p){if(p.method==="later")p.method="artist"});x.o.owed.paid=true;x.o.owed.paidAt=now}saveOrderEdit(x.o)});renderArt();toast("Settled with "+b.artist)})};
 }
 function summarize(list){
   var s={orders:0,subtotal:0,discount:0,service:0,fee:0,total:0,by:{},cashCrcIn:0,usdIn:0,crcChangeOut:0,cafe:0,cafeOrders:0,artCrc:0};
@@ -1986,7 +2003,7 @@ function openDayCosts(day,after){
     '<div class="usdbig" style="margin-top:0"><span>Spent this day</span><b style="font-size:34px">'+crc(b.cost)+'</b></div><table id="dctab">'+
     head("Purchases & bills",b.oneoff)+
     (L.length?L.map(function(e){var v=titleCase(expVendor(e)),d=items(e);
-      return '<tr class="click" data-e="'+e.id+'"><td>'+(v?esc(v):(e.items&&e.items.length?expCatName(e.cat):(d||expCatName(e.cat))))+sub(esc(expCatName(e.cat))+(e.fromDrawer?" · cash drawer":""))+(d&&(v||(e.items&&e.items.length))?sub(d):"")+'</td><td class="r">'+crc(e.amount)+(e.currency==="USD"?'<div style="font-size:12px;color:var(--muted)">'+usd(e.amountOrig)+'</div>':"")+'</td></tr>'}).join(""):row('<span style="color:var(--muted)">Nothing bought this day</span>',""))+
+      return '<tr class="click" data-e="'+e.id+'"><td>'+(v?esc(v):(e.items&&e.items.length?expCatName(e.cat):(d||expCatName(e.cat))))+sub(esc(expCatName(e.cat))+(e.fromDrawer?" · cash drawer":"")+(e.split?" · "+esc(shareTag(e)):""))+(d&&(v||(e.items&&e.items.length))?sub(d):"")+'</td><td class="r">'+crc(e.amount)+(e.currency==="USD"?'<div style="font-size:12px;color:var(--muted)">'+usd(e.amountOrig)+'</div>':"")+'</td></tr>'}).join(""):row('<span style="color:var(--muted)">Nothing bought this day</span>',""))+
     (p.people.length?head("Staff",b.staff)+p.people.map(function(x){return row(esc(x.name)+(x.tips?sub("day pay "+crc(x.wage)+" + service "+crc(x.tips)):""),crc(x.total))}).join(""):"")+
     (fix.length?head("This day’s share of monthly bills",b.fixed)+fix.map(function(e){return row(esc(titleCase(expVendor(e))||noteNoVendor(e)||expCatName(e.cat))+sub(crc(e.amount)+" a month"),crc(e.amount/daysInMonth(mk)))}).join(""):"")+
     '</table>'+(L.length?'<p class="hint" style="font-size:12.5px;color:var(--muted);margin:10px 0 0">Tap a purchase to fix or delete it.</p>':'')+
@@ -2039,24 +2056,26 @@ function saveCash(m){m.updatedAt=Date.now();S.cash[m.id]=m;S.cashPending[m.id]=t
 function cashMoves(day){return Object.keys(S.cash).map(function(k){return S.cash[k]}).filter(function(m){return !m.deleted&&(!day||m.day===day)}).sort(function(a,b){return a.ts-b.ts})}
 function openCash(dir){
   var st={cur:"CRC",why:"",amt:"",note:"",exp:""},out=dir==="out";
-  function keep(){st.amt=$("cmamt").value;st.note=$("cmnote").value;if($("cmexp"))st.exp=$("cmexp").value}
+  function keep(){st.amt=$("cmamt").value;st.note=$("cmnote").value;if($("cmexp"))st.exp=$("cmexp").value;if($("cmsh"))st.share=$("cmsh").value}
   function render(){
     modal('<h2>'+(out?"Take cash out":"Put cash in")+'</h2><div class="sub">'+(out?"Money leaving the drawer that isn’t change for a customer.":"Money going into the drawer that isn’t from a sale.")+'</div>'+
       '<div class="seg2" id="cmcur"><button data-cur="CRC" class="'+(st.cur==="CRC"?"on":"")+'">₡ Colones</button><button data-cur="USD" class="'+(st.cur==="USD"?"on":"")+'">$ Dollars</button></div>'+
       '<div class="field" style="margin-top:12px"><label>Amount</label><input id="cmamt" type="text" inputmode="'+(st.cur==="USD"?"decimal":"numeric")+'" autocomplete="off" value="'+esc(st.amt)+'" placeholder="'+(st.cur==="USD"?"e.g. 20":"e.g. 60.000")+'"></div>'+
       '<div class="field"><label>What for?</label><div class="quick" id="cmwhy">'+CASH_WHY[dir].map(function(w){return '<button data-w="'+esc(w)+'" class="src'+(st.why===w?" on":"")+'">'+esc(w)+'</button>'}).join("")+'</div></div>'+
-      (out&&(st.why==="Pay someone"||st.why==="Other")?'<div class="field"><label>Add to Costs too?</label><select id="cmexp"><option value="">No, only the drawer</option>'+EXP_CATS.map(function(c){return '<option value="'+c[0]+'"'+(st.exp===c[0]?" selected":"")+'>Yes, as '+c[1]+'</option>'}).join("")+'</select></div>':"")+
+      (out&&(st.why==="Pay someone"||st.why==="Other")?'<div class="field"><label>Add to Costs too?</label><select id="cmexp"><option value="">No, only the drawer</option>'+EXP_CATS.map(function(c){return '<option value="'+c[0]+'"'+(st.exp===c[0]?" selected":"")+'>Yes, as '+c[1]+'</option>'}).join("")+'</select></div>'+(st.exp?shareField("cmsh",st.share):""):"")+
       '<div class="field"><label>'+(st.why==="Pay someone"?"Who did you pay?":"Note (optional)")+'</label><input id="cmnote" value="'+esc(st.note)+'" placeholder="'+(out?"e.g. Maya, cleaning":"")+'"></div>'+
       '<div class="mrow"><button class="btn ghost" data-close>Cancel</button><button class="btn pri" id="cmok">'+(out?"Take out":"Put in")+'</button></div>');
     $("cmcur").onclick=function(e){var b=e.target.closest("button");if(b){keep();st.cur=b.dataset.cur;render()}};
     $("cmwhy").onclick=function(e){var b=e.target.closest("button");if(b){keep();st.why=b.dataset.w;render()}};
+    if($("cmexp"))$("cmexp").onchange=function(){keep();render()};
     $("cmok").onclick=function(){
       keep();var v=parseAmount(st.amt,st.cur==="USD");
       if(!(v>0)){toast("Enter an amount");return}
       if(!st.why){toast("Tap what it’s for");return}
       var now=new Date(),m={id:"m"+uid(),ts:now.getTime(),day:dayKey(now),dir:dir,currency:st.cur,amount:v,why:st.why,note:st.note.trim()};
       if(out&&st.exp&&(st.why==="Pay someone"||st.why==="Other")){m.expId="x"+uid();
-        saveExpense({id:m.expId,vendor:st.why==="Pay someone"?m.note:"",date:m.day,cat:st.exp,currency:st.cur,amountOrig:v,amount:st.cur==="USD"?Math.round(v*fxFor(m.day)):Math.round(v),fx:st.cur==="USD"?fxFor(m.day):undefined,note:(m.note?m.note+" · ":"")+"cash from drawer",repeat:false,createdAt:m.ts})}
+        var full=st.share==="each"?v*2:v; // what left the drawer is only your half when you each paid
+        saveExpense(applyShare({id:m.expId,vendor:st.why==="Pay someone"?m.note:"",date:m.day,cat:st.exp,currency:st.cur,amountOrig:full,amount:st.cur==="USD"?Math.round(full*fxFor(m.day)):Math.round(full),fx:st.cur==="USD"?fxFor(m.day):undefined,note:(m.note?m.note+" · ":"")+"cash from drawer",repeat:false,createdAt:m.ts},st.share))}
       saveCash(m);closeModal();toast((st.cur==="USD"?usd(v):crc(v))+(out?" taken out":" put in"));
     };
   }
@@ -2083,7 +2102,7 @@ function drawerOpening(day){ // what was left in the drawer at the last count be
 function drawerFlows(day,untilCount){
   var paidHere=[];Object.keys(S.days).forEach(function(d){Object.keys(S.days[d]).forEach(function(k){var o=S.days[d][k];if((o.paidDay||o.day)===day)paidHere.push(o)})});
   var s=summarize(paidHere),outC=0,outU=0;
-  Object.keys(S.expenses).forEach(function(k){var e=S.expenses[k];if(e.deleted||!e.fromDrawer||e.date!==day)return;if(e.currency==="USD")outU+=e.amountOrig;else outC+=e.amount});
+  Object.keys(S.expenses).forEach(function(k){var e=S.expenses[k];if(e.deleted||!e.fromDrawer||e.date!==day||(e.split&&e.split.kind==="him"))return;if(e.currency==="USD"){outU+=e.split&&e.split.kind==="me"?e.split.full:e.amountOrig}else outC+=e.split&&e.split.kind==="me"?e.split.fullCrc:e.amount});
   var mc=0,mu=0,cut=untilCount&&S.drawer[day]&&S.drawer[day].at;cashMoves(day).forEach(function(m){if(cut&&m.ts>cut)return;var v=m.dir==="out"?-m.amount:m.amount;if(m.currency==="USD")mu+=v;else mc+=v});
   return {moveCrc:mc,moveUsd:Math.round(mu*100)/100,salesCrc:s.cashCrcIn,changeCrc:s.crcChangeOut,salesUsd:Math.round(s.usdIn*100)/100,outCrc:outC,outUsd:outU};
 }
@@ -2291,7 +2310,7 @@ function buyGroup(name){var n=String(name||"");for(var i=0;i<BUY_GROUPS.length;i
 function buyLines(mk){ // every bought item of the month: itemized lines, or the whole expense when it has no lines
   var out=[];
   expensesInMonth(mk).forEach(function(e){if(e.repeat)return;
-    var rate=e.currency==="USD"&&e.amountOrig?e.amount/e.amountOrig:1,vendor=titleCase(expVendor(e))||"";
+    var rate=(e.currency==="USD"&&e.amountOrig?e.amount/e.amountOrig:1)*(e.split?.5:1),vendor=titleCase(expVendor(e))||"";
     if(e.items&&e.items.length){e.items.forEach(function(it){var q=+it.qty||1,u=it.unit||"";if(/unid|und|^u$/i.test(u)&&q%1)u="kg"; // weighed produce comes as fractional "units"
       out.push({name:it.name,group:buyGroup(it.name),qty:q,unit:u,amt:Math.round((+it.total||0)*rate),vendor:vendor,date:e.date})})}
     else if(e.cat==="ingredients"||e.cat==="supplies"){var nm=noteNoVendor(e)||vendor||expCatName(e.cat);out.push({name:nm,group:buyGroup(nm)||buyGroup(vendor),qty:1,unit:"",amt:e.amount,vendor:vendor,date:e.date,whole:true})}
@@ -2367,9 +2386,9 @@ function renderExpenses(){
     '<div class="field" style="flex:0 0 110px"><label>Currency</label><select id="xcur"><option value="CRC">₡</option><option value="USD">$</option></select></div>'+
     '<div class="field" style="flex:2 1 200px"><label>Paid to (business)</label><input id="xv" list="vendorlist" placeholder="e.g. Super Cocles">'+vendorList()+'</div>'+
     '<div class="field" style="flex:3 1 240px"><label>Note</label><input id="xn" placeholder="e.g. Coffee beans 5 kg"></div></div>'+
-    '<div class="bar" style="margin:0;flex-wrap:wrap"><label class="check" style="margin:0"><input type="checkbox" id="xr"> Repeats every month (rent, internet…)</label><label class="check" style="margin:0"><input type="checkbox" id="xdr"> Paid with cash from the drawer</label><button class="btn pri" id="xadd" style="flex:none;margin-left:auto">Add expense</button></div></div>';
+    shareField("xsh")+'<div class="bar" style="margin:0;flex-wrap:wrap"><label class="check" style="margin:0"><input type="checkbox" id="xr"> Repeats every month (rent, internet…)</label><label class="check" style="margin:0"><input type="checkbox" id="xdr"> Paid with cash from the drawer</label><button class="btn pri" id="xadd" style="flex:none;margin-left:auto">Add expense</button></div></div>';
   h+='<div class="card"><h3>'+monthName(costMonth)+' · '+crc(total)+'</h3><p class="hint">Tap an expense to edit or delete it.</p>'+(exps.length?'<table><tr><th>Date</th><th>Paid to</th><th>Type</th><th>Note</th><th class="r">Amount</th></tr>'+exps.map(function(e){
-    return '<tr class="click" data-e="'+e.id+'"><td style="white-space:nowrap">'+(e.repeat?'<span class="tag">monthly</span>':e.date.slice(8)+" "+monthName(costMonth).split(" ")[0].slice(0,3))+'</td><td><b>'+esc(titleCase(expVendor(e))||"—")+'</b></td><td>'+esc(expCatName(e.cat))+'</td><td style="font-size:13px">'+(e.source==="email"?'<span class="tag">from email</span> ':"")+(e.fromDrawer?'<span class="tag">cash drawer</span> ':"")+esc(noteNoVendor(e))+(e.currency==="USD"?' <span style="color:var(--muted)">('+usd(e.amountOrig)+')</span>':'')+'</td><td class="r">'+crc(e.amount)+'</td></tr>'}).join("")+'</table>':'<div class="empty" style="padding:16px">No expenses this month yet.</div>')+'</div>';
+    return '<tr class="click" data-e="'+e.id+'"><td style="white-space:nowrap">'+(e.repeat?'<span class="tag">monthly</span>':e.date.slice(8)+" "+monthName(costMonth).split(" ")[0].slice(0,3))+'</td><td><b>'+esc(titleCase(expVendor(e))||"—")+'</b></td><td>'+esc(expCatName(e.cat))+'</td><td style="font-size:13px">'+(e.source==="email"?'<span class="tag">from email</span> ':"")+(e.fromDrawer?'<span class="tag">cash drawer</span> ':"")+(e.split?'<span class="tag">'+esc(shareTag(e))+'</span> ':"")+esc(noteNoVendor(e))+(e.currency==="USD"?' <span style="color:var(--muted)">('+usd(e.amountOrig)+')</span>':'')+'</td><td class="r">'+crc(e.amount)+'</td></tr>'}).join("")+'</table>':'<div class="empty" style="padding:16px">No expenses this month yet.</div>')+'</div>';
   if(exps.length){var byV={};exps.forEach(function(e){var v=titleCase(expVendor(e))||"No business set";var x=byV[v]=byV[v]||{n:0,t:0};x.n++;x.t+=e.amount});
     var vs=Object.keys(byV).sort(function(a,b){return byV[b].t-byV[a].t});
     h+='<div class="card"><h3>Where the money went</h3><p class="hint">'+monthName(costMonth)+', by business.</p><table>'+vs.map(function(v){return '<tr><td><b>'+esc(v)+'</b></td><td class="r">'+byV[v].n+' payment'+(byV[v].n>1?"s":"")+'</td><td class="r">'+crc(byV[v].t)+'</td></tr>'}).join("")+'</table></div>'}
@@ -2379,7 +2398,7 @@ function renderExpenses(){
     if(!(v>0)){toast("Enter an amount");return}
     var d=$("xd").value||def;
     var e={id:"x"+uid(),date:d,cat:$("xc").value,currency:cur,amountOrig:v,amount:cur==="USD"?Math.round(v*fxFor(d)):Math.round(v),fx:cur==="USD"?fxFor(d):undefined,note:$("xn").value.trim(),vendor:$("xv").value.trim(),repeat:$("xr").checked,fromDrawer:$("xdr").checked,createdAt:Date.now()};
-    saveExpense(e);toast("Expense added");if(d.slice(0,7)!==costMonth)costMonth=d.slice(0,7);renderCosts();
+    applyShare(e,$("xsh").value);saveExpense(e);toast("Expense added");if(d.slice(0,7)!==costMonth)costMonth=d.slice(0,7);renderCosts();
   };
   Array.prototype.forEach.call(document.querySelectorAll("#cbody tr.click"),function(r){r.onclick=function(){openExpense(r.dataset.e)}});
 }
@@ -2389,14 +2408,15 @@ function openExpense(id,after){
   modal('<h2>Edit expense</h2><div class="sub">'+esc(expCatName(e.cat))+(e.repeat?" · repeats monthly since "+monthName(e.date.slice(0,7)):"")+'</div>'+
     '<div class="field"><label>Date</label><input id="ed" type="date" value="'+e.date+'"></div>'+
     '<div class="field"><label>Type</label><select id="ec">'+EXP_CATS.map(function(c){return '<option value="'+c[0]+'"'+(c[0]===e.cat?" selected":"")+'>'+c[1]+'</option>'}).join("")+'</select></div>'+
-    '<div class="field"><label>Amount ('+(e.currency==="USD"?"$":"₡")+')</label><input id="ea" type="text" inputmode="decimal" value="'+e.amountOrig+'"></div>'+
+    '<div class="field"><label>Amount ('+(e.currency==="USD"?"$":"₡")+')</label><input id="ea" type="text" inputmode="decimal" value="'+(e.split?e.split.full:e.amountOrig)+'"></div>'+
     '<div class="field"><label>Paid to (business)</label><input id="ev" list="vendorlist" value="'+esc(titleCase(expVendor(e)))+'">'+vendorList()+'</div>'+
     '<div class="field"><label>Note</label><input id="en" value="'+esc(noteNoVendor(e))+'"></div>'+
+    shareField("esh",e.split&&e.split.kind)+
     '<label class="check"><input type="checkbox" id="edr"'+(e.fromDrawer?" checked":"")+'> Paid with cash from the drawer</label>'+
     (e.repeat?'<label class="check"><input type="checkbox" id="estop"> Stop repeating after '+monthName(costMonth)+'</label>':'')+
     '<div class="mrow"><button class="btn danger" id="edel">Delete</button><button class="btn ghost" data-close>Cancel</button><button class="btn pri" id="eok">Save</button></div>');
   $("eok").onclick=function(){var v=parseAmount($("ea").value,e.currency==="USD");if(!(v>0)){toast("Enter an amount");return}
-    e.date=$("ed").value||e.date;e.cat=$("ec").value;e.amountOrig=v;e.fx=e.currency==="USD"?fxFor(e.date):undefined;e.amount=e.currency==="USD"?Math.round(v*e.fx):Math.round(v);e.vendor=$("ev").value.trim();e.note=$("en").value.trim();e.fromDrawer=$("edr").checked;
+    e.date=$("ed").value||e.date;e.cat=$("ec").value;e.amountOrig=v;e.fx=e.currency==="USD"?fxFor(e.date):undefined;e.amount=e.currency==="USD"?Math.round(v*e.fx):Math.round(v);e.vendor=$("ev").value.trim();e.note=$("en").value.trim();e.fromDrawer=$("edr").checked;var done0=e.split&&e.split.settledAt;applyShare(e,$("esh").value);if(done0&&e.split)e.split.settledAt=done0;
     if($("estop")&&$("estop").checked)e.endMonth=costMonth;
     saveExpense(e);closeModal();done();toast("Saved")};
   $("edel").onclick=function(){confirmBox("Delete this expense?",e.repeat?"It will disappear from every month, past ones included. To keep past months, use “Stop repeating” instead.":"This can’t be undone.","Delete",function(){e.deleted=true;saveExpense(e);done()})};
@@ -2506,10 +2526,10 @@ function openQuickExpense(){
     '<div class="field"><label>Date</label><input id="qd" type="date" value="'+today+'"></div>'+
     '<div class="field"><label>Type</label><select id="qc">'+EXP_CATS.map(function(c){return '<option value="'+c[0]+'">'+c[1]+'</option>'}).join("")+'</select></div>'+
     '<div style="display:flex;gap:8px"><div class="field" style="flex:2"><label>Amount</label><input id="qa" type="text" inputmode="decimal" placeholder="e.g. 25.000"></div><div class="field" style="flex:1"><label>Currency</label><select id="qcur"><option value="CRC">₡</option><option value="USD">$</option></select></div></div>'+
-    '<div class="field"><label>Note</label><input id="qn" placeholder="What was it?"></div>'+
+    '<div class="field"><label>Note</label><input id="qn" placeholder="What was it?"></div>'+shareField("qsh")+
     '<div class="mrow"><button class="btn ghost" data-close>Cancel</button><button class="btn pri" id="qok">Save expense</button></div>');
   $("qok").onclick=function(){var cur=$("qcur").value,v=parseAmount($("qa").value,cur==="USD");if(!(v>0)){toast("Enter an amount");return}
-    saveExpense({id:"x"+uid(),date:$("qd").value||today,cat:$("qc").value,currency:cur,amountOrig:v,amount:cur==="USD"?Math.round(v*fxFor($("qd").value||today)):Math.round(v),fx:cur==="USD"?fxFor($("qd").value||today):undefined,note:$("qn").value.trim(),repeat:false,createdAt:Date.now()});
+    saveExpense(applyShare({id:"x"+uid(),date:$("qd").value||today,cat:$("qc").value,currency:cur,amountOrig:v,amount:cur==="USD"?Math.round(v*fxFor($("qd").value||today)):Math.round(v),fx:cur==="USD"?fxFor($("qd").value||today):undefined,note:$("qn").value.trim(),repeat:false,createdAt:Date.now()},$("qsh").value));
     closeModal();toast("Expense saved");if(VIEW==="costs")renderCosts()};
 }
 var scanCtl=null;
@@ -2570,11 +2590,11 @@ function reviewReceipt(r,imgUrl){
       '<button class="linkbtn" id="raddrow" style="margin:6px 0">+ Add a line</button>'+
       '<div class="trow"><span>Items add up to</span><span>'+(cur==="USD"?usd(sum()):crc(sum()))+'</span></div>'+
       '<div class="field" style="margin-top:8px"><label>Receipt total ('+(cur==="USD"?"$":"₡")+')</label><input id="rt" inputmode="decimal" value="'+(head.total||"")+'" placeholder="'+sum()+'"></div>'+
-      '<div class="field"><label>Currency</label><select id="rcur"><option value="CRC"'+(cur==="CRC"?" selected":"")+'>₡ Colones</option><option value="USD"'+(cur==="USD"?" selected":"")+'>$ Dollars</option></select></div>'+
+      '<div class="field"><label>Currency</label><select id="rcur"><option value="CRC"'+(cur==="CRC"?" selected":"")+'>₡ Colones</option><option value="USD"'+(cur==="USD"?" selected":"")+'>$ Dollars</option></select></div>'+shareField("rsh",head.share)+
       (missing?'<div class="note err">'+missing+' ingredient'+(missing>1?"s need":" needs")+' the package size.</div>':'')+
       '<div class="mrow"><button class="btn ghost" data-close>Cancel</button><button class="btn pri" id="rsave"'+(missing||!rows.length?" disabled":"")+'>Save expense</button></div>');
     var box=$("ritems");
-    function grab(){head.store=$("rs").value;head.date=$("rd").value;head.total=$("rt").value;cur=$("rcur").value}
+    function grab(){head.store=$("rs").value;head.date=$("rd").value;head.total=$("rt").value;head.share=$("rsh").value;cur=$("rcur").value}
     box.oninput=function(e){var t=e.target,ix=t.dataset.ix;if(ix==null)return;var x=rows[+ix],f=t.dataset.f;
       if(f==="name")x.name=t.value;else if(f==="qty")x.qty=Math.max(1,parseAmount(t.value,true)||1);else if(f==="total")x.total=parseAmount(t.value,cur==="USD")||0;else if(f==="size")x.size=parseAmount(t.value,true)||"";};
     box.onchange=function(e){var t=e.target,ix=t.dataset.ix;if(ix==null)return;var x=rows[+ix],f=t.dataset.f;
@@ -2592,8 +2612,8 @@ function reviewReceipt(r,imgUrl){
     var date=head.date||dayKey(new Date()),receiptId=uid();
     Object.keys(byCat).forEach(function(cat){
       var list=byCat[cat],amtOrig=list.reduce(function(a,x){return a+(+x.total||0)*scale},0);
-      saveExpense({id:"x"+uid(),date:date,cat:cat,currency:cur,amountOrig:Math.round(amtOrig*100)/100,amount:Math.round(conv(amtOrig)),
-        note:(head.store?head.store+": ":"")+list.map(function(x){return (x.qty>1?x.qty+"× ":"")+x.name}).join(", "),fx:cur==="USD"?rate:undefined,repeat:false,receipt:receiptId,createdAt:Date.now()});
+      saveExpense(applyShare({id:"x"+uid(),date:date,cat:cat,currency:cur,amountOrig:Math.round(amtOrig*100)/100,amount:Math.round(conv(amtOrig)),
+        note:(head.store?head.store+": ":"")+list.map(function(x){return (x.qty>1?x.qty+"× ":"")+x.name}).join(", "),fx:cur==="USD"?rate:undefined,repeat:false,receipt:receiptId,createdAt:Date.now()},head.share));
     });
     var updated=0,created=0;
     rows.forEach(function(x){
@@ -3000,7 +3020,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="49";
+var APP_VERSION="50";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
