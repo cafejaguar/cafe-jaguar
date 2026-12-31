@@ -367,7 +367,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">📷 <span>Expense</span></button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 <span>Lock</span></button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v51</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v52</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -646,7 +646,7 @@ function totalText(lines,total,method,cur,rate){rate=rate||S.settings.rate;if(me
   if(cur==="USD")return usd(total/rate);if(!sp)return crc(total);if(sp.food<=0)return usdShort(sp.usd);return crc(sp.food)+" + "+usdShort(sp.usd)}
 function lineUnit(l){return l.price+l.mods.reduce(function(a,m){return a+m.price},0)}
 function lineTotal(l){return lineUnit(l)*l.qty}
-function toast(msg){var t=$("toast");t.textContent=msg;t.classList.add("on");clearTimeout(toast._t);toast._t=setTimeout(function(){t.classList.remove("on")},2200)}
+function toast(msg){var t=$("toast");t.textContent=msg;t.classList.add("on");clearTimeout(toast._t);toast._t=setTimeout(function(){t.classList.remove("on")},Math.max(2200,msg.length*60))}
 
 function calc(lines,method,discount){
   var st=S.settings,sub=0,svcBase=0;discount=discount||0;
@@ -2072,6 +2072,7 @@ function openCash(dir){
       keep();var v=parseAmount(st.amt,st.cur==="USD");
       if(!(v>0)){toast("Enter an amount");return}
       if(!st.why){toast("Tap what it’s for");return}
+      if(st.cur==="CRC"&&tooSmall([v]))return;
       var now=new Date(),m={id:"m"+uid(),ts:now.getTime(),day:dayKey(now),dir:dir,currency:st.cur,amount:v,why:st.why,note:st.note.trim()};
       if(out&&st.exp&&(st.why==="Pay someone"||st.why==="Other")){m.expId="x"+uid();
         var full=st.share==="each"?v*2:v; // what left the drawer is only your half when you each paid
@@ -2128,6 +2129,22 @@ function drawerCard(day){
     '<table><tr><th></th><th class="r">Colones</th><th class="r">Dollars</th></tr>'+rows+'</table>'+
     '<div class="mrow"><button class="btn '+(dr?"ghost":"pri")+'" id="drawbtn">'+(dr?"Edit the count":"Count the drawer")+'</button></div></div>';
 }
+// Correcting a past count also corrects the next saved count, which started from what stayed that day.
+function changeCount(day,change){
+  var n=Object.keys(S.drawer).filter(function(d){return d>day&&S.drawer[d]&&!S.drawer[d].deleted}).sort()[0],was=n&&drawerOpening(n);
+  change();if(!n)return;var x=S.drawer[n],now=drawerOpening(n),f=drawerFlows(n,true);
+  if(was.from!==null&&(Math.abs((x.openCrc||0)-was.crc)>1||Math.abs((x.openUsd||0)-was.usd)>.01))return; // the start was typed by hand: leave it
+  if(now.crc===was.crc&&now.usd===was.usd)return;
+  x.openCrc=now.crc;x.openUsd=now.usd;x.expectedCrc=x.openCrc+f.salesCrc-f.changeCrc-f.outCrc+f.moveCrc;x.expectedUsd=Math.round((x.openUsd+f.salesUsd-f.outUsd+f.moveUsd)*100)/100;
+  x.diffCrc=Math.round((x.countedCrc||0)-x.expectedCrc);x.diffUsd=Math.round(((x.countedUsd||0)-x.expectedUsd)*100)/100;x.updatedAt=Date.now();S.drawerPending[n]=true;
+}
+// One-time fix: on Mon Dec 28 ₡40 was typed as taken out instead of ₡40,000.
+function fixDec28(){
+  var x=S.drawer["2026-12-28"];if(!x||x.deleted||x.takenCrc!==40)return;
+  changeCount("2026-12-28",function(){x.takenCrc=40000;x.leftCrc=Math.max(0,(x.countedCrc||0)-40000);x.updatedAt=Date.now();S.drawerPending["2026-12-28"]=true});
+}
+var smallOk=null; // colones under 500 are nearly always missing three zeros: ask once
+function tooSmall(vals){var v=vals.find(function(n){return n>0&&n<500});if(!v||smallOk===v)return false;smallOk=v;toast("That’s only "+crc(v)+". Did you mean "+crc(v*1000)+"? If "+crc(v)+" is right, tap again.");return true}
 function openDrawer(day){
   var dr=S.drawer[day]?JSON.parse(JSON.stringify(S.drawer[day])):null,f=drawerFlows(day),op=dr?{crc:dr.openCrc,usd:dr.openUsd,from:"saved"}:drawerOpening(day);
   function num(v,isUsd){var x=parseAmount(String(v||""),isUsd);return x>0?x:0}
@@ -2153,8 +2170,8 @@ function openDrawer(day){
   calc();$("modal").oninput=function(e){if(e.target.id&&e.target.id.indexOf("dw")===0)calc()};
   $("dwok").onclick=function(){
     if(!$("dwcc").value.trim()&&!$("dwcu").value.trim()){toast("Type what you counted");return}
-    var r=calc();r.day=day;r.note=$("dwn").value.trim();r.at=Date.now();r.updatedAt=Date.now();r.by=(S.who&&S.who.name)||"";
-    S.drawer[day]=r;S.drawerPending[day]=true;$("modal").oninput=null;persist();scheduleSync();closeModal();
+    var r=calc();if(tooSmall([r.takenCrc,r.countedCrc,r.openCrc]))return;r.day=day;r.note=$("dwn").value.trim();r.at=Date.now();r.updatedAt=Date.now();r.by=(S.who&&S.who.name)||"";
+    changeCount(day,function(){S.drawer[day]=r});S.drawerPending[day]=true;$("modal").oninput=null;persist();scheduleSync();closeModal();
     toast(!r.diffCrc&&!r.diffUsd?"Drawer saved · exact":"Drawer saved");if(VIEW==="sales")renderSales();
   };
 }
@@ -2970,6 +2987,7 @@ async function pullAll(){
     dw.docs.forEach(function(doc){var r=doc.data()||{};seenD[doc.id]=1;var l=S.drawer[doc.id];
       if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.drawer[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.drawerPending[doc.id]=true});
     Object.keys(S.drawer).forEach(function(id){if(!seenD[id])S.drawerPending[id]=true});
+    fixDec28();
     var ig=await DB.doc("config/ingredients").get();
     if(ig.exists){var igd=ig.data();if((igd.updatedAt||0)>(S.ingredients.updatedAt||0))S.ingredients=JSON.parse(JSON.stringify(igd));else if((S.ingredients.updatedAt||0)>(igd.updatedAt||0))S.cfgPending.ingredients=true}
     else if(S.ingredients.updatedAt)S.cfgPending.ingredients=true;
@@ -3026,7 +3044,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="51";
+var APP_VERSION="52";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
