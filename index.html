@@ -367,7 +367,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">📷 <span>Expense</span></button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 <span>Lock</span></button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v56</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v57</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -679,28 +679,60 @@ async function identifyPin(pin){
   for(var i=0;i<staff.length;i++){if(await hashPin(pin,staff[i].salt)===staff[i].hash)return staff[i].name}
   return null;
 }
+// A discount on art lowers the price of the piece itself, so what the artist gets is worked out on the lower price.
+function discountArt(lines,c,rate){ // returns the colones taken off
+  var art=lines.filter(isArtLine),base=art.reduce(function(a,l){return a+lineTotal(l)},0),off=0;if(!base)return 0;
+  var f=c.type==="pct"?Math.min(100,c.value)/100:Math.min(1,c.value/base);
+  art.forEach(function(l){var was=lineTotal(l),u=l.usd!=null?l.usd:null;
+    if(u!=null){l.usd=Math.round(u*(1-f)*100)/100;l.price=Math.round(l.usd*rate)}else l.price=Math.round(l.price*(1-f));
+    off+=was-lineTotal(l);l.note=(l.note?l.note+" · ":"")+(c.type==="pct"?c.value+"% off":(u!=null?usd((u-l.usd)*l.qty):crc(was-lineTotal(l)))+" off")+(c.reason?" ("+c.reason+")":"")+(u!=null?", was "+usd(u):"")});
+  return off;
+}
+function canMoveDiscount(o){return !!(o&&!o.voided&&o.custom&&o.owed&&!o.owed.paid&&(o.lines||[]).some(isArtLine))}
+function moveDiscountToArt(o){ // unpaid bill: food back to full price, discount on the art
+  if(!canMoveDiscount(o))return false;var old=o.total,c=o.custom,rate=o.rate||S.settings.rate;
+  discountArt(o.lines,c,rate);
+  o.discMoved={amount:c.amount,value:c.value,type:c.type,by:c.by||"",reason:c.reason||""};delete o.custom;
+  o.discount=Math.max(0,(o.discount||0)-c.amount);
+  var sub=0,svc=0;o.lines.forEach(function(l){var t=lineTotal(l);sub+=t;if(!l.noService)svc+=t});
+  o.subtotal=sub;o.service=Math.round(Math.max(0,svc-o.discount)*(o.servicePct!=null?o.servicePct:10)/100);
+  o.total=sub-o.discount+o.service+(o.fee||0);
+  var d=o.total-old,lp=o.parts&&o.parts.find(function(x){return x.method==="later"});
+  if(lp){lp.crc+=d;if(lp.usd!=null)lp.usd=Math.round((lp.crc+(lp.fee||0))/rate*100)/100}
+  if(o.owed.amount!=null)o.owed.amount+=d;
+  saveOrderEdit(o);return true;
+}
+// One-time fix (Dec 31): the discount on a pay-later bill was meant for the print. Only when there is exactly one such bill.
+function fixDec31(){
+  var L=[],done=false;Object.keys(S.days).forEach(function(d){if(d<"2026-12-16"||d>"2026-12-31")return;dayOrders(d).forEach(function(o){if(o.discMoved)done=true;if(canMoveDiscount(o)&&o.lines.some(function(l){return !isArtLine(l)}))L.push(o)})});
+  if(!done&&L.length===1)moveDiscountToArt(L[0]);
+}
 function openDiscount(){
   if(!S.cart.lines.length){toast("Add items first");return}
   if(!hasPin()&&!(S.settings.staff||[]).length){toast("Create an owner PIN first (Settings) so discounts can be approved");createPin(openDiscount);return}
-  var st={type:"pct",value:"",reason:""};
+  var hasA=S.cart.lines.some(isArtLine),hasF=S.cart.lines.some(function(l){return !isArtLine(l)}),st={type:"pct",value:"",reason:"",on:hasF?(hasA?"":"food"):"art"};
   function render(){
     var pct=st.type==="pct";
     modal('<h2>Custom discount</h2><div class="sub">Needs the PIN of whoever is running the POS right now.</div>'+
-      '<div class="seg2"><button data-ty="pct" class="'+(pct?"on":"")+'">% off</button><button data-ty="amt" class="'+(!pct?"on":"")+'">₡ off</button></div>'+
+      (hasA&&hasF?'<div class="field"><label>Discount on</label><div class="seg2" id="don"><button data-on="food" class="'+(st.on==="food"?"on":"")+'">Food &amp; drinks</button><button data-on="art" class="'+(st.on==="art"?"on":"")+'">Art</button></div></div>':"")+
+      '<div class="seg2" id="dty"><button data-ty="pct" class="'+(pct?"on":"")+'">% off</button><button data-ty="amt" class="'+(!pct?"on":"")+'">₡ off</button></div>'+
       '<div class="field" style="margin-top:12px"><label>'+(pct?"Percent":"Amount in colones")+'</label><input id="dval" type="text" inputmode="numeric" value="'+esc(st.value)+'" placeholder="'+(pct?"e.g. 10":"e.g. 1.000")+'"><div class="quick" id="dquick">'+(pct?[10,15,20,25,50,100]:[500,1000,2000,5000]).map(function(v){return '<button data-v="'+v+'">'+(pct?v+"%":crc(v))+'</button>'}).join("")+'</div></div>'+
       '<div class="field"><label>Reason (shows on the receipt)</label><input id="dreason" value="'+esc(st.reason)+'" placeholder="e.g. Friend, Staff, Sorry for the wait"><div class="quick" id="dreasons">'+["Jaguar Rescue Center","Staff","Friend","Local","Sorry for the wait","Promo"].map(function(r){return '<button data-r="'+esc(r)+'" style="font-family:Manrope,sans-serif">'+esc(r)+'</button>'}).join("")+'</div></div>'+
       '<div class="mrow"><button class="btn ghost" data-close>Cancel</button><button class="btn pri" id="dok">Continue</button></div>');
-    document.querySelector(".seg2").onclick=function(e){var b=e.target.closest("button");if(b){st.type=b.dataset.ty;st.value="";render()}};
+    if($("don"))$("don").onclick=function(e){var b=e.target.closest("button");if(b){st.on=b.dataset.on;st.value=$("dval").value;st.reason=$("dreason").value;render()}};
+    $("dty").onclick=function(e){var b=e.target.closest("button");if(b){st.type=b.dataset.ty;st.value="";render()}};
     $("dquick").onclick=function(e){var b=e.target.closest("button");if(b){$("dval").value=st.type==="pct"?b.dataset.v:Number(b.dataset.v).toLocaleString("es-CR")}};
     $("dreasons").onclick=function(e){var b=e.target.closest("button");if(b)$("dreason").value=b.dataset.r};
     $("dok").onclick=function(){
       var v=parseAmount($("dval").value,false);st.value=$("dval").value;st.reason=$("dreason").value.trim();
       if(!(v>0)){toast("Enter the discount");return}
       if(st.type==="pct"&&v>100){toast("Max 100%");return}
+      if(!st.on){toast("Tap Food & drinks or Art first");return}
       pinPad("Approve discount",(st.type==="pct"?v+"% off":crc(v)+" off")+". Enter your PIN.",async function(pin,rr){
         var who=await identifyPin(pin);
         if(!who){rr("PIN not recognised");return}
-        S.cart.custom={type:st.type,value:v,reason:st.reason,by:who};syncTabFromCart();closeModal();renderCart();toast("Discount approved by "+who);
+        if(st.on==="art"){discountArt(S.cart.lines,{type:st.type,value:v,reason:st.reason},S.settings.rate);saveCartToTab()}
+        else S.cart.custom={type:st.type,value:v,reason:st.reason,by:who};syncTabFromCart();closeModal();renderCart();toast("Discount approved by "+who);
       },{okLabel:"Approve"});
     };
   }
@@ -1831,13 +1863,14 @@ function openOwedPay(o,after){
 function owedCard(){
   var L=allOwed();if(!L.length)return "";
   var tot=L.reduce(function(a,o){return a+owedAmt(o)},0);
-  return '<div class="card"><h3>Pay later · '+L.length+' owe '+crc(tot)+'</h3><p class="hint">Every 3 days the POS reminds you. Tap WhatsApp to send them a reminder, or Paid when they come back.</p><table>'+
+  return '<div class="card"><h3>Pay later · '+L.length+' owe '+crc(tot)+'</h3><p class="hint">Every 3 days the POS reminds you. Tap WhatsApp to send them a reminder, or Paid when they come back. Tap a name to see the bill.</p><table>'+
     L.map(function(o){var days=Math.floor((Date.now()-o.ts)/864e5);
-      return '<tr><td><b>'+esc(o.owed.name)+'</b><div style="font-size:12.5px;color:var(--muted)">'+esc(o.owed.phone)+' · '+(days?days+" day"+(days>1?"s":"")+" ago":"today")+(o.owed.reminded?" · reminded "+Math.floor((Date.now()-o.owed.reminded)/864e5)+"d ago":"")+'</div></td><td class="r">'+owedText(o)+'</td>'+
+      return '<tr><td data-owopen="'+o.day+'|'+o.id+'" style="cursor:pointer"><b style="text-decoration:underline;text-underline-offset:3px">'+esc(o.owed.name)+'</b><div style="font-size:12.5px;color:var(--muted)">'+esc(o.owed.phone)+' · '+(days?days+" day"+(days>1?"s":"")+" ago":"today")+(o.owed.reminded?" · reminded "+Math.floor((Date.now()-o.owed.reminded)/864e5)+"d ago":"")+'</div></td><td class="r">'+owedText(o)+'</td>'+
         '<td class="r" style="white-space:nowrap"><a class="btn '+(owedDue(o)?"pri":"ghost")+'" style="padding:7px 12px;font-size:13px;text-decoration:none;display:inline-block" href="'+waLink(o)+'" target="_blank" rel="noopener" data-remind="'+o.day+'|'+o.id+'">WhatsApp</a> <button class="btn sec" style="padding:7px 12px;font-size:13px" data-owpay="'+o.day+'|'+o.id+'">Paid</button></td></tr>'}).join("")+'</table></div>';
 }
 function bindOwed(root,after){
   Array.prototype.forEach.call(root.querySelectorAll("[data-remind]"),function(a){a.addEventListener("click",function(){var k=a.dataset.remind.split("|"),o=S.days[k[0]]&&S.days[k[0]][k[1]];if(o){markReminded(o);setTimeout(after,300)}})});
+  Array.prototype.forEach.call(root.querySelectorAll("[data-owopen]"),function(b){b.onclick=function(){var k=b.dataset.owopen.split("|");openOrder(k[0],k[1])}});
   Array.prototype.forEach.call(root.querySelectorAll("[data-owpay]"),function(b){b.onclick=function(){var k=b.dataset.owpay.split("|"),o=S.days[k[0]]&&S.days[k[0]][k[1]];if(o)openOwedPay(o,after)}});
 }
 // Reminder pop-up: once a day, if someone is due (3 days since the sale or the last reminder).
@@ -2237,13 +2270,15 @@ function kpi(l,v,s){return '<div class="kpi"><div class="l">'+esc(l)+'</div><div
 function openOrder(day,id){
   var o=S.days[day]&&S.days[day][id];if(!o)return;var d=new Date(o.ts);
   modal('<h2>'+totalText(o.lines,o.total,o.method,o.currency,o.rate)+(o.voided?' <span class="tag">VOIDED</span>':"")+'</h2><div class="sub">'+d.toLocaleString("en-US",{weekday:"short",hour:"2-digit",minute:"2-digit"})+' · '+payLabel(o)+(o.label?" · "+esc(o.label):"")+(o.email?" · "+esc(o.email):"")+(o.source?" · found us: "+esc(sourceName(o.source)):"")+(orderCards(o).length?" · card"+(orderCards(o).length>1?"s":"")+": "+orderCards(o).map(function(k){return esc(cardName(k))+(k.bean?" (bean "+k.bean+")":"")}).join(", "):"")+'</div><table>'+
-    o.lines.map(function(l){return '<tr><td>'+l.qty+'× '+esc(l.name)+(l.mods.length?'<div style="font-size:12.5px;color:var(--ink2)">'+esc(l.mods.map(function(m){return m.name}).join(", "))+'</div>':"")+'</td><td class="r">'+lineAmt(l)+'</td></tr>'}).join("")+
+    o.lines.map(function(l){return '<tr><td>'+l.qty+'× '+esc(l.name)+(l.mods.length?'<div style="font-size:12.5px;color:var(--ink2)">'+esc(l.mods.map(function(m){return m.name}).join(", "))+'</div>':"")+(l.note?'<div style="font-size:12.5px;color:var(--ink2)">'+esc(l.note)+'</div>':"")+'</td><td class="r">'+lineAmt(l)+'</td></tr>'}).join("")+
     (o.custom?'<tr><td>'+esc(customLabel(o.custom))+'</td><td class="r">−'+crc(o.custom.amount)+'</td></tr>':'')+
     orderRewards(o).map(function(r){return '<tr><td>Loyalty '+esc(rewardName(r.pos))+' · '+esc(r.target)+'</td><td class="r">−'+crc(r.amount)+'</td></tr>'}).join("")+
     '<tr><td>Service</td><td class="r">'+crc(o.service)+'</td></tr>'+(o.fee?'<tr><td>PayPal fee</td><td class="r">'+crc(o.fee)+'</td></tr>':"")+
     (o.method==="cash_usd"&&o.received?'<tr><td>Received</td><td class="r">'+usd(o.received)+'</td></tr>':"")+(o.method==="cash_crc"&&o.received?'<tr><td>Received</td><td class="r">'+crc(o.received)+'</td></tr>':"")+
     (o.change>0?'<tr><td>Change given</td><td class="r">'+crc(o.change)+'</td></tr>':"")+'</table>'+
+    (canMoveDiscount(o)?'<button class="btn ghost" id="mvdisc" style="width:100%;margin-top:12px">Discount was for the art, not the food</button>':"")+
     '<div class="mrow"><button class="btn ghost" data-close>Close</button><button class="btn sec" id="rbtn">'+(o.email?"Resend receipt":"Email receipt")+'</button><button class="btn danger" id="vbtn">'+(o.voided?"Restore order":"Void order")+'</button></div>');
+  if($("mvdisc"))$("mvdisc").onclick=function(){if(moveDiscountToArt(o)){if(VIEW==="sales")renderSales();if(VIEW==="art")renderArt();openOrder(day,id);toast("Discount moved to the art")}};
   $("rbtn").onclick=function(){openReceipt(o)};
   $("vbtn").onclick=function(){o.voided=!o.voided;o.updatedAt=Date.now();(S.pending[day]=S.pending[day]||{})[id]=true;persist();scheduleSync();closeModal();if(VIEW==="art")renderArt();else renderSales();toast(o.voided&&o.artSettled?"Voided. Careful: this art was already settled with the artist":o.voided?"Order voided":"Order restored")};
 }
@@ -3010,7 +3045,7 @@ async function pullAll(){
     ms.docs.forEach(function(doc){var r=doc.data()||{};seenM[doc.id]=1;var l=S.cash[doc.id];
       if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.cash[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.cashPending[doc.id]=true});
     Object.keys(S.cash).forEach(function(id){if(!seenM[id])S.cashPending[id]=true});
-    [addDec30,addDec19,addDec12,fixDec29,shareOldBills].forEach(function(f){try{f()}catch(e){}});
+    [addDec30,addDec19,addDec12,fixDec29,shareOldBills,fixDec31].forEach(function(f){try{f()}catch(e){}});
     var sw=await DB.collection("shifts").get();var seenS={};
     sw.docs.forEach(function(doc){var r=doc.data()||{};seenS[doc.id]=1;var l=S.shifts[doc.id];
       if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.shifts[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.shiftPending[doc.id]=true});
@@ -3076,7 +3111,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="56";
+var APP_VERSION="57";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
