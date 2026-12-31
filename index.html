@@ -367,7 +367,7 @@ body::before{content:"";position:fixed;top:0;left:0;right:0;height:env(safe-area
     </nav>
     <button class="expbtn" id="expbtn" title="Add an expense or scan a receipt">📷 <span>Expense</span></button>
     <button class="lockbtn" id="lockbtn" style="display:none" title="Lock owner area">🔒 <span>Lock</span></button>
-    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v52</span></div>
+    <div class="sync" id="sync"><span class="dot" id="syncdot"></span><span class="txt" id="synctxt">Starting…</span><span style="opacity:.55;font-size:11px;margin-left:6px">v53</span></div>
   </header>
   <main>
     <section class="view on" id="v-register">
@@ -2064,20 +2064,23 @@ function openCash(dir){
       '<div class="field"><label>What for?</label><div class="quick" id="cmwhy">'+CASH_WHY[dir].map(function(w){return '<button data-w="'+esc(w)+'" class="src'+(st.why===w?" on":"")+'">'+esc(w)+'</button>'}).join("")+'</div></div>'+
       (out&&(st.why==="Pay someone"||st.why==="Other")?'<div class="field"><label>Add to Costs too?</label><select id="cmexp"><option value="">No, only the drawer</option>'+EXP_CATS.map(function(c){return '<option value="'+c[0]+'"'+(st.exp===c[0]?" selected":"")+'>Yes, as '+c[1]+'</option>'}).join("")+'</select></div>'+(st.exp?shareField("cmsh",st.share):""):"")+
       '<div class="field"><label>'+(st.why==="Pay someone"?"Who did you pay?":"Note (optional)")+'</label><input id="cmnote" value="'+esc(st.note)+'" placeholder="'+(out?"e.g. Maya, cleaning":"")+'"></div>'+
+      (S.drawer[dayKey(new Date())]?'<div class="field"><label>You already counted today. When was this?</label><div class="seg2" id="cmwhen"><button data-w="0" class="'+(st.before===false?"on":"")+'">After counting</button><button data-w="1" class="'+(st.before?"on":"")+'">Before counting</button></div></div>':"")+
       '<div class="mrow"><button class="btn ghost" data-close>Cancel</button><button class="btn pri" id="cmok">'+(out?"Take out":"Put in")+'</button></div>');
     $("cmcur").onclick=function(e){var b=e.target.closest("button");if(b){keep();st.cur=b.dataset.cur;render()}};
     $("cmwhy").onclick=function(e){var b=e.target.closest("button");if(b){keep();st.why=b.dataset.w;render()}};
+    if($("cmwhen"))$("cmwhen").onclick=function(e){var b=e.target.closest("button");if(b){keep();st.before=b.dataset.w==="1";render()}};
     if($("cmexp"))$("cmexp").onchange=function(){keep();render()};
     $("cmok").onclick=function(){
       keep();var v=parseAmount(st.amt,st.cur==="USD");
       if(!(v>0)){toast("Enter an amount");return}
       if(!st.why){toast("Tap what it’s for");return}
       if(st.cur==="CRC"&&tooSmall([v]))return;
+      if($("cmwhen")&&st.before==null){toast("Tap if it was before or after counting");return}
       var now=new Date(),m={id:"m"+uid(),ts:now.getTime(),day:dayKey(now),dir:dir,currency:st.cur,amount:v,why:st.why,note:st.note.trim()};
       if(out&&st.exp&&(st.why==="Pay someone"||st.why==="Other")){m.expId="x"+uid();
         var full=st.share==="each"?v*2:v; // what left the drawer is only your half when you each paid
         saveExpense(applyShare({id:m.expId,vendor:st.why==="Pay someone"?m.note:"",date:m.day,cat:st.exp,currency:st.cur,amountOrig:full,amount:st.cur==="USD"?Math.round(full*fxFor(m.day)):Math.round(full),fx:st.cur==="USD"?fxFor(m.day):undefined,note:(m.note?m.note+" · ":"")+"cash from drawer",repeat:false,createdAt:m.ts},st.share))}
-      saveCash(m);closeModal();toast((st.cur==="USD"?usd(v):crc(v))+(out?" taken out":" put in"));
+      if(st.before&&S.drawer[m.day])m.ts=S.drawer[m.day].at-1000;saveCash(m);if(st.before&&S.drawer[m.day]){recount(m.day);persist();scheduleSync();if(VIEW==="sales")renderSales()}closeModal();toast((st.cur==="USD"?usd(v):crc(v))+(out?" taken out":" put in"));
     };
   }
   render();
@@ -2087,7 +2090,7 @@ function openCashMove(id){
   var m=S.cash[id];if(!m)return;
   modal('<h2>'+cashAmt(m)+'</h2><div class="sub">'+new Date(m.ts).toLocaleString("en-US",{weekday:"short",month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})+' · '+esc(m.why)+(m.note?" · "+esc(m.note):"")+(m.expId?" · also in Costs":"")+'</div><div class="mrow"><button class="btn ghost" data-close>Close</button><button class="btn danger" id="cmdel">Delete</button></div>');
   $("cmdel").onclick=function(){confirmBox("Delete this cash entry?","The drawer total changes back."+(m.expId?" Its expense in Costs is deleted too.":""),"Delete",function(){
-    m.deleted=true;saveCash(m);if(m.expId&&S.expenses[m.expId]){S.expenses[m.expId].deleted=true;saveExpense(S.expenses[m.expId])}renderSales();toast("Deleted")})};
+    m.deleted=true;saveCash(m);if(m.expId&&S.expenses[m.expId]){S.expenses[m.expId].deleted=true;saveExpense(S.expenses[m.expId])}if(S.drawer[m.day]&&m.ts<=S.drawer[m.day].at){recount(m.day);persist();scheduleSync()}renderSales();toast("Deleted")})};
 }
 
 // ---------- Cash drawer: count at closing ----------
@@ -2132,16 +2135,29 @@ function drawerCard(day){
 // Correcting a past count also corrects the next saved count, which started from what stayed that day.
 function changeCount(day,change){
   var n=Object.keys(S.drawer).filter(function(d){return d>day&&S.drawer[d]&&!S.drawer[d].deleted}).sort()[0],was=n&&drawerOpening(n);
-  change();if(!n)return;var x=S.drawer[n],now=drawerOpening(n),f=drawerFlows(n,true);
+  change();if(!n)return;var x=S.drawer[n],now=drawerOpening(n);
   if(was.from!==null&&(Math.abs((x.openCrc||0)-was.crc)>1||Math.abs((x.openUsd||0)-was.usd)>.01))return; // the start was typed by hand: leave it
   if(now.crc===was.crc&&now.usd===was.usd)return;
-  x.openCrc=now.crc;x.openUsd=now.usd;x.expectedCrc=x.openCrc+f.salesCrc-f.changeCrc-f.outCrc+f.moveCrc;x.expectedUsd=Math.round((x.openUsd+f.salesUsd-f.outUsd+f.moveUsd)*100)/100;
-  x.diffCrc=Math.round((x.countedCrc||0)-x.expectedCrc);x.diffUsd=Math.round(((x.countedUsd||0)-x.expectedUsd)*100)/100;x.updatedAt=Date.now();S.drawerPending[n]=true;
+  x.openCrc=now.crc;x.openUsd=now.usd;recount(n);
+}
+function recount(day){ // work out a saved count again: what should have been there, and the difference
+  var x=S.drawer[day];if(!x||x.deleted)return;var f=drawerFlows(day,true);
+  x.expectedCrc=x.openCrc+f.salesCrc-f.changeCrc-f.outCrc+f.moveCrc;x.expectedUsd=Math.round((x.openUsd+f.salesUsd-f.outUsd+f.moveUsd)*100)/100;
+  x.diffCrc=Math.round((x.countedCrc||0)-x.expectedCrc);x.diffUsd=Math.round(((x.countedUsd||0)-x.expectedUsd)*100)/100;x.updatedAt=Date.now();S.drawerPending[day]=true;
+}
+// One-time entry (Dec 30): ₡2,000 taken out before the drawer was counted.
+function addDec30Out(){
+  var d="2026-12-30",id="mdec30out2000",at=1798692300000;if(S.cash[id]||!S.drawer["2026-12-28"])return;
+  var x=S.drawer[d],own=cashMoves(d).find(function(m){return m.dir==="out"&&m.currency==="CRC"&&m.amount===2000}),t=x&&x.at?x.at-60000:new Date(2026,11,30,17).getTime();
+  if(own){if(!x||own.ts<=x.at)return;own.ts=t;saveCash(own)} // already written down, but after the count
+  else{S.cash[id]={id:id,ts:t,day:d,dir:"out",currency:"CRC",amount:2000,why:"Other",note:"Taken out before counting",updatedAt:at};S.cashPending[id]=true}
+  if(x&&!x.deleted){var op=drawerOpening(d);if(Math.abs((x.openCrc||0)-100000)<=100&&op.from==="2026-12-28"&&x.openCrc-op.crc>30000){x.openCrc=op.crc;x.openUsd=op.usd} // the start still had Monday's 40,000
+    if(x.takenCrc===2000&&Math.abs((x.diffCrc||0)+2000)<=100){x.takenCrc=0;x.leftCrc=x.countedCrc}recount(d)}
 }
 // One-time fix: on Mon Dec 28 ₡40 was typed as taken out instead of ₡40,000.
 function fixDec28(){
-  var x=S.drawer["2026-12-28"];if(!x||x.deleted||x.takenCrc!==40)return;
-  changeCount("2026-12-28",function(){x.takenCrc=40000;x.leftCrc=Math.max(0,(x.countedCrc||0)-40000);x.updatedAt=Date.now();S.drawerPending["2026-12-28"]=true});
+  var x=S.drawer["2026-12-28"];if(!x||x.deleted||!(x.takenCrc===40||(!x.takenCrc&&x.takenUsd===40)))return; // typed in either box
+  changeCount("2026-12-28",function(){if(x.takenUsd===40){x.takenUsd=0;x.leftUsd=x.countedUsd||0}x.takenCrc=40000;x.leftCrc=Math.max(0,(x.countedCrc||0)-40000);x.updatedAt=Date.now();S.drawerPending["2026-12-28"]=true});
 }
 var smallOk=null; // colones under 500 are nearly always missing three zeros: ask once
 function tooSmall(vals){var v=vals.find(function(n){return n>0&&n<500});if(!v||smallOk===v)return false;smallOk=v;toast("That’s only "+crc(v)+". Did you mean "+crc(v*1000)+"? If "+crc(v)+" is right, tap again.");return true}
@@ -2987,7 +3003,7 @@ async function pullAll(){
     dw.docs.forEach(function(doc){var r=doc.data()||{};seenD[doc.id]=1;var l=S.drawer[doc.id];
       if(!l||(r.updatedAt||0)>(l.updatedAt||0))S.drawer[doc.id]=JSON.parse(JSON.stringify(r));else if((l.updatedAt||0)>(r.updatedAt||0))S.drawerPending[doc.id]=true});
     Object.keys(S.drawer).forEach(function(id){if(!seenD[id])S.drawerPending[id]=true});
-    fixDec28();
+    fixDec28();addDec30Out();
     var ig=await DB.doc("config/ingredients").get();
     if(ig.exists){var igd=ig.data();if((igd.updatedAt||0)>(S.ingredients.updatedAt||0))S.ingredients=JSON.parse(JSON.stringify(igd));else if((S.ingredients.updatedAt||0)>(igd.updatedAt||0))S.cfgPending.ingredients=true}
     else if(S.ingredients.updatedAt)S.cfgPending.ingredients=true;
@@ -3044,7 +3060,7 @@ initCloud();
 restoreShopKey().then(function(src){if(!src){setTimeout(askShopKey,600);return}saveShopKey(shopKey());if(src==="idb")initCloud()});
 if("serviceWorker" in navigator&&location.protocol==="https:")navigator.serviceWorker.register("sw.js").catch(function(){});
 // Version check: if a newer version is online, drop the saved copy and reload once.
-var APP_VERSION="52";
+var APP_VERSION="53";
 function checkVersion(){
   fetch("version.json?t="+Date.now(),{cache:"no-store"}).then(function(r){return r.json()}).then(function(j){
     if(!j||!j.v||j.v===APP_VERSION)return;
